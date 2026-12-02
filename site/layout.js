@@ -2,4 +2,4 @@
 // (or send it to Claude) to make it the default. Settings saved on a device override this.
 window.DEFAULT_CUSTOM = {};
 // Address of the Cloudflare Worker that starts a data update (worker/refresh.js). Empty = refresh just reloads.
-window.REFRESH_URL = "";
+window.REFRESH_URL = "https://strategy-refresh.j-birnie.workers.dev/";
