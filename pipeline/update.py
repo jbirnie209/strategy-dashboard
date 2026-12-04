@@ -20,6 +20,19 @@ PRICES = {'spx': ('ES=F', lambda x: x),            # S&P 500 e-mini front month
           'aud': ('AUD=X', lambda x: x),           # AUD per USD
           'r2k': ('RTY=F', lambda x: x),           # Russell 2000 e-mini front month
           'wti': ('CL=F', lambda x: x.where(x > 0))}   # WTI crude front month (drop non-positive prints)
+from pandas.tseries.holiday import (AbstractHolidayCalendar, GoodFriday, Holiday, USLaborDay, USMartinLutherKingJr,
+                                    USMemorialDay, USPresidentsDay, USThanksgivingDay, nearest_workday)
+
+
+class NYSEHolidays(AbstractHolidayCalendar):
+    """US stock market holidays: the S&P futures trade a short session on some of these, but there is no
+    settlement close, so no daily row is added for them."""
+    rules = [Holiday('New Year', month=1, day=1, observance=nearest_workday), USMartinLutherKingJr, USPresidentsDay,
+             GoodFriday, USMemorialDay, Holiday('Juneteenth', month=6, day=19, start_date='2022-01-01', observance=nearest_workday),
+             Holiday('Independence Day', month=7, day=4, observance=nearest_workday), USLaborDay, USThanksgivingDay,
+             Holiday('Christmas', month=12, day=25, observance=nearest_workday)]
+
+
 LOOKBACK_DAYS = 60
 FFILL_LIMIT = 5
 RELINK_ROWS = 5            # re-pull the last few price rows each run (late or partial bars)
@@ -95,6 +108,7 @@ def update_daily(fred):
         today = pd.Timestamp(dt.datetime.now(dt.timezone.utc).date())
         new_dates = quotes['spx'].index[(quotes['spx'].index > last) & (quotes['spx'].index <= today)]
         new_dates = new_dates[new_dates.day_of_week < 5]
+        new_dates = new_dates[~new_dates.isin(NYSEHolidays().holidays(new_dates.min(), new_dates.max()))] if len(new_dates) else new_dates
         if len(new_dates):
             daily = pd.concat([daily, pd.DataFrame({'date': new_dates})], ignore_index=True)
     daily = daily.sort_values('date').reset_index(drop=True)
@@ -105,15 +119,16 @@ def update_daily(fred):
         q = q.dropna()
         if col not in daily:
             daily[col] = np.nan
-        have = daily.date[daily[col].notna() & (daily.date <= anchor)]
-        if not len(have):
+        # link on the latest date at or before the anchor where both series have a value on that exact day
+        # (Yahoo can drop a holiday bar later, e.g. Thanksgiving, so never pair different days)
+        have = daily.loc[daily[col].notna() & (daily.date <= anchor), ['date', col]]
+        both = have[have.date.isin(q.index)]
+        if not len(both):
+            print(f'{col}: no common date with Yahoo, skipped')
             continue
-        a = have.iloc[-1]                            # a column that fell behind links from its own last value
+        a = both.date.iloc[-1]                       # a column that fell behind links from its own last value
         redo = daily.date > a
-        base = q[q.index <= a]
-        if not len(base):
-            continue
-        factor = daily.loc[daily.date == a, col].iloc[0] / base.iloc[-1]
+        factor = both[col].iloc[-1] / q[a]
         fresh = q.reindex(daily.date[redo]).values * factor
         cur = daily.loc[redo, col].values
         daily.loc[redo, col] = np.where(np.isfinite(fresh), fresh, cur)
