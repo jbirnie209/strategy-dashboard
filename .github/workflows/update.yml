@@ -37,10 +37,13 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
+      - name: Tests (price linking and data checks)
+        run: python -m pytest -q tests
       - name: Fetch latest data
         if: github.event_name != 'push'
         env:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          GUARD_OUT: ${{ runner.temp }}/guard.md
         run: python pipeline/update.py
       - name: Keep the previous data for alerts
         run: cp site/data.json "$RUNNER_TEMP/prev.json" || true
@@ -58,10 +61,12 @@ jobs:
           if [ "$TEST_ALERT" = "true" ] && [ ! -f "$out" ]; then
             printf 'Test alert\n- Alerts are working. You will get one like this when the regime, target allocation or a volatility spike changes.\n' > "$out"
           fi
-          if [ -f "$out" ]; then
-            body="$(tail -n +2 "$out")"$'\n\n'"@${{ github.repository_owner }}"
-            gh issue create -R "${{ github.repository }}" --title "$(head -1 "$out")" --body "$body"
-          fi
+          for f in "$out" "$RUNNER_TEMP/guard.md"; do
+            if [ -f "$f" ]; then
+              body="$(tail -n +2 "$f")"$'\n\n'"@${{ github.repository_owner }}"
+              gh issue create -R "${{ github.repository }}" --title "$(head -1 "$f")" --body "$body"
+            fi
+          done
       - name: Commit updated data
         run: |
           git config user.name "github-actions[bot]"

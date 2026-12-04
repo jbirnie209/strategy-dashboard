@@ -36,6 +36,10 @@ class NYSEHolidays(AbstractHolidayCalendar):
 LOOKBACK_DAYS = 60
 FFILL_LIMIT = 5
 RELINK_ROWS = 5            # re-pull the last few price rows each run (late or partial bars)
+HISTORY_TOL = 0.001          # saved prices on or before the relink anchor may not move more than 0.1%
+LEVEL_TOL = 0.0025           # futures columns must match Yahoo's own close within 0.25%
+LEVEL_COLS = ['spx', 'r2k', 'gold', 'wti']
+MOVE_LIMITS = {'spx': 0.06, 'r2k': 0.06, 'gold': 0.06, 'wti': 0.12}   # one-day moves flagged for review
 
 
 def fetch_fred(sid, start):
@@ -93,29 +97,10 @@ def update_fred():
     return fred
 
 
-def update_daily(fred):
-    path = DATA / 'daily.csv'
-    daily = pd.read_csv(path, parse_dates=['date'])
-    last = daily.date.max()
-    quotes = {}
-    for col, (sym, f) in PRICES.items():
-        try:
-            quotes[col] = f(fetch_yahoo(sym))
-            print(f'Yahoo {sym}: last {quotes[col].index.max().date()}')
-        except Exception as e:
-            print(f'Yahoo {sym}: FAILED ({e})')
-    if 'spx' in quotes:                              # the S&P futures calendar drives new rows
-        today = pd.Timestamp(dt.datetime.now(dt.timezone.utc).date())
-        new_dates = quotes['spx'].index[(quotes['spx'].index > last) & (quotes['spx'].index <= today)]
-        new_dates = new_dates[new_dates.day_of_week < 5]
-        new_dates = new_dates[~new_dates.isin(NYSEHolidays().holidays(new_dates.min(), new_dates.max()))] if len(new_dates) else new_dates
-        if len(new_dates):
-            daily = pd.concat([daily, pd.DataFrame({'date': new_dates})], ignore_index=True)
-    daily = daily.sort_values('date').reset_index(drop=True)
-    new = daily.date > last
-    old_dates = daily.date[~new]
-    anchor = old_dates.iloc[-RELINK_ROWS - 1]       # re-link from a few rows back to fix late or partial bars
-    for col, q in quotes.items():                   # chain-link: level = anchor level x Yahoo return since anchor
+def link_prices(daily, quotes, anchor):
+    """Chain-link Yahoo closes onto daily: level = daily level x Yahoo return since a common date at or before anchor."""
+    daily = daily.copy()
+    for col, q in quotes.items():
         q = q.dropna()
         if col not in daily:
             daily[col] = np.nan
@@ -129,10 +114,95 @@ def update_daily(fred):
         a = both.date.iloc[-1]                       # a column that fell behind links from its own last value
         redo = daily.date > a
         factor = both[col].iloc[-1] / q[a]
+        print(f'{col}: linked on {a.date()}, factor {factor:.5f}')
         fresh = q.reindex(daily.date[redo]).values * factor
         cur = daily.loc[redo, col].values
         daily.loc[redo, col] = np.where(np.isfinite(fresh), fresh, cur)
         daily.loc[redo, col] = daily[col].ffill()[redo]
+    return daily
+
+
+def check_prices(before, after, quotes, anchor):
+    """Controls on the linked prices. Returns (errors, warnings); any error means the price update is not saved.
+    1. history guard: values on or before the anchor must not move (beyond rounding)
+    2. level check: futures columns track the raw Yahoo contract, so the last common close must match it
+    3. big moves on the new rows are flagged, not blocked"""
+    errors, warnings = [], []
+    b = before.set_index('date')
+    a = after.set_index('date')
+    old = b.index[b.index <= anchor]
+    for col in quotes:
+        if col not in b:
+            continue
+        x, y = b.loc[old, col], a.loc[old, col]
+        ok = x.notna() & y.notna()
+        ch = (y[ok] / x[ok] - 1).abs()
+        bad = ch[ch > HISTORY_TOL]
+        if len(bad):
+            errors.append(f'History guard: {col} changed on {len(bad)} past dates '
+                          f'({bad.index.min().date()} to {bad.index.max().date()}), up to {bad.max():.2%}')
+    for col in LEVEL_COLS:
+        q = quotes.get(col)
+        if q is None or col not in a:
+            continue
+        common = a.index[a.index.isin(q.dropna().index)]
+        if len(common):
+            t = common[-1]
+            gap = a.loc[t, col] / q[t] - 1
+            if abs(gap) > LEVEL_TOL:
+                errors.append(f'Level check: {col} is {a.loc[t, col]:.2f} on {t.date()} but Yahoo closed at {q[t]:.2f} ({gap:+.2%})')
+    recent = a[a.index > anchor - pd.Timedelta(days=7)]
+    for col, lim in MOVE_LIMITS.items():
+        if col in recent:
+            r = recent[col].pct_change(fill_method=None)
+            for t, v in r[(r.abs() > lim) & (r.index > anchor)].items():
+                warnings.append(f'Big move: {col} {v:+.1%} on {t.date()} (limit {lim:.0%}), please check')
+    return errors, warnings
+
+
+def report(errors, warnings):
+    out = os.environ.get('GUARD_OUT')
+    for m in errors + warnings:
+        print(('ERROR ' if m in errors else 'WARN ') + m)
+    if out and (errors or warnings):
+        title = 'Data check failed: prices not updated' if errors else 'Data check: please review'
+        with open(out, 'w') as f:
+            f.write(title + '\n' + '\n'.join(f'- {m}' for m in errors + warnings) + '\n')
+
+
+def update_daily(fred):
+    path = DATA / 'daily.csv'
+    before = pd.read_csv(path, parse_dates=['date'])
+    daily = before.copy()
+    last = daily.date.max()
+    quotes = {}
+    for col, (sym, f) in PRICES.items():
+        try:
+            quotes[col] = f(fetch_yahoo(sym))
+            print(f'Yahoo {sym}: last {quotes[col].index.max().date()}')
+        except Exception as e:
+            print(f'Yahoo {sym}: FAILED ({e})')
+    if 'spx' in quotes:                              # the S&P futures calendar drives new rows
+        today = pd.Timestamp(dt.datetime.now(dt.timezone.utc).date())
+        new_dates = quotes['spx'].index[(quotes['spx'].index > last) & (quotes['spx'].index <= today)]
+        new_dates = new_dates[new_dates.day_of_week < 5]
+        if len(new_dates):                           # no rows for US market holidays
+            new_dates = new_dates[~new_dates.isin(NYSEHolidays().holidays(new_dates.min(), new_dates.max()))]
+        if len(new_dates):
+            daily = pd.concat([daily, pd.DataFrame({'date': new_dates})], ignore_index=True)
+    daily = daily.sort_values('date').reset_index(drop=True)
+    new = daily.date > last
+    old_dates = daily.date[~new]
+    anchor = old_dates.iloc[-RELINK_ROWS - 1]       # re-link from a few rows back to fix late or partial bars
+    linked = link_prices(daily, quotes, anchor)
+    errors, warnings = check_prices(before, linked, quotes, anchor)
+    report(errors, warnings)
+    if errors:                                       # keep the saved prices; rates below still update
+        print('Price update NOT saved because a check failed')
+        daily = before.copy()
+        new = daily.date > last
+    else:
+        daily = linked
     # rates and spreads: recompute the recent tail from FRED (picks up late publications)
     tail = daily.date > last - pd.Timedelta(days=LOOKBACK_DAYS)
     idx = daily.date[tail]
