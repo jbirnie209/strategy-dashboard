@@ -137,9 +137,13 @@ def main():
                           'assets': {a: ann(x.values[w & x.notna().values]) for a, x in leg.items()},
                           'contrib': {k: round(float(v[w].mean() * 261), 4) for k, v in contrib.items()}})
     tw = full[['tw_' + a for a in M.LIVE_ASSETS] + ['tw_cash']].round(4)
-    chg = np.where((tw.diff().abs().sum(axis=1) > 1e-9).values)[0]
+    wchg = (tw.diff().abs().sum(axis=1) > 1e-9).values
+    rchg = (full.regime != full.regime.shift()).to_numpy().copy()
+    rchg[0] = False
+    chg = np.where(wchg | rchg)[0]               # weight changes, plus regime changes that left weights unchanged
     changes = [{'d': dates.iloc[i].strftime('%Y-%m-%d'), 'r': full.regime.iloc[i],
-                'w': [float(x) for x in tw.iloc[i]]} for i in chg[-8:][::-1]]
+                'w': [float(x) for x in tw.iloc[i]], 'wc': bool(wchg[i]), 'rc': bool(rchg[i])} for i in chg[-8:][::-1]]
+    wchanges = [c for c in changes if c['wc']] or [{'d': dates.iloc[i].strftime('%Y-%m-%d')} for i in np.where(wchg)[0][-1:]]
 
     # ---- pulse
     L = full.iloc[-1]
@@ -165,8 +169,8 @@ def main():
         'blend': [round(float(x), 3) for x in blend],
         'target': [float(L['tw_' + a]) for a in M.LIVE_ASSETS] + [float(L.tw_cash)],
         'alloc': M.LIVE_ALLOC,
-        'tbill': round(float(d.tbill.iloc[-1]), 2), 'rebalance_today': bool(changes and changes[0]['d'] == last.strftime('%Y-%m-%d')),
-        'last_change': changes[0]['d'] if changes else None,
+        'tbill': round(float(d.tbill.iloc[-1]), 2), 'rebalance_today': bool(wchanges and wchanges[0]['d'] == last.strftime('%Y-%m-%d')),
+        'last_change': wchanges[0]['d'] if wchanges else None,
         'risk': {'eq': {a: {'trend': {str(n): bool(L[f'{a}_up{n}']) for n in M.SPX_MAS}, 'e': round(float(L['e_' + a]), 3),
                             'vol10': round(float(L[a + '_vol10']), 4), 'vol252': round(float(L[a + '_vol252']), 4),
                             'trigger': round(float(M.VOL_SPIKE[2] * L[a + '_vol252']), 4), 'spike': bool(L[a + '_spike'])}

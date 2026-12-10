@@ -178,11 +178,11 @@ function renderPulse() {
     ? `At ${L}x: ${mix(g)} of capital, funded at the T-bill rate`
     : `At ${L}x: nothing to lever while the allocation is all cash`));
   $("rebTxt").textContent = p.rebalance_today ? "rebalance today" : `last change ${fmtDate(p.last_change)}`;
-  $("blendTxt").textContent = mix(p.blend);
+  $("blendTxt").textContent = `${mix(p.blend)} (weekly probabilities as of ${fmtDate(p.probs.date)})`;
   const ch = $("changes");
-  ch.replaceChildren(el("div", { class: "lbl" }, "Recent allocation changes"));
+  ch.replaceChildren(el("div", { class: "lbl" }, "Recent regime and allocation changes"));
   for (const c of D.changes) {
-    const parts = mix(c.w);
+    const parts = c.wc === false ? `${mix(c.w)} (regime change, weights unchanged)` : mix(c.w);
     ch.append(el("div", { class: "change" },
       el("span", { class: "num" }, c.d),
       el("span", { style: `color:${C.reg[REGS.indexOf(c.r)]}` }, c.r),
