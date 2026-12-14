@@ -1,0 +1,9 @@
+# Cloudflare Worker for the refresh button, "Set as default" and on-time updates (deployed by .github/workflows/worker.yml)
+name = "strategy-refresh"
+main = "worker/refresh.js"
+compatibility_date = "2024-11-01"
+workers_dev = true
+
+# Start updates on time (UTC): 9:20am and 2:20am Melbourne summer time, Tue-Sat. The GH_TOKEN secret is kept on deploy.
+[triggers]
+crons = ["20 22 * * 1-5", "20 15 * * 1-5"]
