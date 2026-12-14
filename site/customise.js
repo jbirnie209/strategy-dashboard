@@ -127,18 +127,25 @@
     });
     panel.append(bl);
 
-    // export / reset
-    const out = el("textarea", { class: "cOut", readonly: true, rows: 4, "aria-label": "Exported settings", hidden: true });
-    const exp = el("button", { class: "pill", type: "button" }, "Export settings");
-    exp.addEventListener("click", async () => {
-      out.hidden = false; out.value = JSON.stringify(cfg); out.select();
-      try { await navigator.clipboard.writeText(out.value); exp.textContent = "Copied to clipboard"; } catch (e) { exp.textContent = "Copy the text below"; }
+    // set as default / reset
+    const msg = el("p", { class: "muted xs", role: "status" });
+    const setDef = el("button", { class: "pill", type: "button" }, "Set as default for all devices");
+    setDef.addEventListener("click", async () => {
+      setDef.disabled = true; msg.textContent = "Saving…";
+      try {
+        // text/plain keeps this a simple request (no CORS preflight); the Worker parses it
+        const r = await (await fetch(window.REFRESH_URL, { method: "POST", body: JSON.stringify({ layout: cfg }) })).json();
+        msg.textContent = r.started && r.layout ? "Saved. It becomes the default on every device in about 2 minutes."
+          : r.started ? "Not saved: the update service needs its new code (worker/refresh.js) deployed first."
+          : `Not saved: ${r.reason || "please try again in a minute"}.`;
+      } catch (e) { msg.textContent = "Not saved: couldn't reach the update service. Please try again."; }
+      setDef.disabled = false;
     });
     const reset = el("button", { class: "pill", type: "button" }, "Reset to default");
     reset.addEventListener("click", () => { try { localStorage.removeItem(KEY); } catch (e) {} location.reload(); });
-    panel.append(el("h3", {}, "Save as default"),
-      el("p", { class: "muted xs" }, "To make these settings the default on every device, tap Export and send me the copied text."),
-      el("div", { class: "pills" }, exp, reset), out);
+    panel.append(el("h3", {}, "Default"),
+      el("p", { class: "muted xs" }, "Set as default saves these settings for every device and browser. Reset brings this device back to the default."),
+      el("div", { class: "pills" }, ...(window.REFRESH_URL ? [setDef] : []), reset), msg);
     panel.querySelector("#cDone").addEventListener("click", close);
   }
 

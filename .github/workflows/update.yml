@@ -13,6 +13,10 @@ on:
         description: "Send a test phone alert"
         type: boolean
         default: false
+      layout:
+        description: "Default layout JSON (sent by the dashboard's Set as default button)"
+        type: string
+        default: ""
   push:
     branches: [main]
     paths: ["site/**", "pipeline/**", ".github/workflows/**"]
@@ -45,6 +49,11 @@ jobs:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           GUARD_OUT: ${{ runner.temp }}/guard.md
         run: python pipeline/update.py
+      - name: Save the default layout (Set as default button)
+        if: inputs.layout != ''
+        env:
+          LAYOUT: ${{ inputs.layout }}
+        run: python pipeline/layout.py "$LAYOUT"
       - name: Keep the previous data for alerts
         run: cp site/data.json "$RUNNER_TEMP/prev.json" || true
       - name: Run model and build data.json
@@ -71,7 +80,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data site/data.json
+          git add data site/data.json site/layout.js
           git diff --cached --quiet || (git commit -m "Data update $(date -u +%Y-%m-%d)" && git push)
       - uses: actions/upload-pages-artifact@v3
         with:
