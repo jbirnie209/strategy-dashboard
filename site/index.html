@@ -182,5 +182,21 @@
   <script src="layout.js"></script>
   <script src="customise.js"></script>
   <script src="app.js"></script>
+  <script>
+    // self-heal: if the stylesheet or scripts failed to load (a bad network moment or a stale cache),
+    // reload once, bypassing the cache, instead of leaving a page of plain text
+    window.addEventListener("load", function () {
+      var css = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+      var ok = css && typeof Chart !== "undefined" && document.querySelector("canvas");
+      var k = "healed";
+      try {
+        if (ok) { sessionStorage.removeItem(k); return; }
+        if (sessionStorage.getItem(k)) return;
+        sessionStorage.setItem(k, "1");
+      } catch (e) { return; }
+      var u = new URL(location.href); u.searchParams.set("r", Date.now());
+      location.replace(u.toString());
+    });
+  </script>
 </body>
 </html>
