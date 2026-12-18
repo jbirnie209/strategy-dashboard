@@ -81,7 +81,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data site/data.json site/layout.js
-          git diff --cached --quiet || (git commit -m "Data update $(date -u +%Y-%m-%d)" && git push)
+          # another run may have pushed while this one waited in the queue: replay this run's data on top (its files win)
+          git diff --cached --quiet || (git commit -m "Data update $(date -u +%Y-%m-%d)" && \
+            (git push || (git pull --rebase -X theirs origin main && git push)))
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
