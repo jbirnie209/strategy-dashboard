@@ -21,9 +21,12 @@ def pct(x):
     return f'{x:.0%}'
 
 
-def build(d, res, fred, asof):
+def build(d, res, fred, asof, prov=None):
     L, P = res.iloc[-1], res.iloc[-2]
     rows = []
+    prov = prov or {'regime': [False], 'ty': [False], 'waiting': {'regime': [], 'ty': []}}
+    p_reg, p_ty = bool(prov['regime'][-1]), bool(prov['ty'][-1])
+    note = lambda k: 'provisional, waiting for ' + ', '.join(prov['waiting'][k] or ['FRED'])
 
     # 1. data current: prices moved on the last trading day; FRED no older than the prior trading day
     # FRED posts each day's value the next business day, and Treasury series skip US bond-market holidays,
@@ -53,7 +56,8 @@ def build(d, res, fred, asof):
                 break
             n += 1
     rows.append({'check': 'Regime change pending', 'yes': bool(pend), 'attention': bool(pend),
-                 'detail': f'{L.raw}, day {n} of {M.REC["regime_confirm"]}' if pend else ''})
+                 'detail': (f'{L.raw}, day {n} of {M.REC["regime_confirm"]}' + (f' ({note("regime")})' if p_reg else ''))
+                           if pend else ''})
 
     # 4 and 5. trend flags: confirmed today, and crossed but not yet confirmed
     legs = [(a, n_, f'{a}_up{n_}', d[a]) for a in ('spx', 'r2k') for n_ in M.SPX_MAS]
@@ -73,7 +77,7 @@ def build(d, res, fred, asof):
                 k += 1
             dist = px.iloc[-1] / ma.iloc[-1] - 1
             pending.append(f"{NAMES[a]} {n_}d {'on' if above[-1] else 'off'}: day {k} of {M.REC['ma_confirm']}, "
-                           f"{dist:+.1%} from MA")
+                           f"{dist:+.1%} from MA" + (f" ({note('ty')})" if a == 'ty' and p_ty else ''))
     rows.append({'check': 'Trend flag confirmed on/off', 'yes': bool(flipped), 'attention': bool(flipped),
                  'detail': ', '.join(flipped)})
     rows.append({'check': 'Trend flag pending', 'yes': bool(pending), 'attention': bool(pending), 'detail': '; '.join(pending)})
@@ -107,6 +111,13 @@ def build(d, res, fred, asof):
                  'detail': 'Compare your positions with targets; trade a leg only if it is more than 5–10% of NAV off target.'})
 
     verdict = f'Trade at next session: {detail}' if moved else 'No action today'
+    if p_reg or p_ty:                          # say what is still waiting on data
+        verdict += ' · regime and 10Y signals provisional until today\'s FRED/Treasury data is out'
+    rows.insert(1, {'check': 'Signals final', 'yes': not (p_reg or p_ty), 'attention': False,
+                    'detail': ('Regime' + (' and 10Y' if p_ty else '') + ' signals ' + note('regime')
+                               + '; confirmations wait for it') if p_reg else
+                              ('10Y signal ' + note('ty') + '; confirmations wait for it') if p_ty else
+                              'All signal inputs published'})
     sizing = {a: {'code': c, 'notional': round(float((zn_price(d.dgs10.iloc[-1]) if a == 'ty' else d[a].iloc[-1]) * m), 2),
                   'w': round(float(L['tw_' + a]), 4)} for a, (c, m) in CONTRACTS.items()}
     return {'asof': asof, 'verdict': verdict, 'rows': rows, 'leverage': lev, 'sizing': sizing}

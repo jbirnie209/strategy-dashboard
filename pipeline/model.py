@@ -72,34 +72,51 @@ def rolling_std(dates, x, years=10):
     return np.sqrt(np.maximum(v, 0)) * np.sqrt(n / np.maximum(n - 1, 1))
 
 
-def confirm(raw, n):
-    """Switch state only after n consecutive days of a new raw value."""
+def confirm(raw, n, hold=None):
+    """Switch state only after n consecutive days of a new raw value.
+    hold: rows whose inputs are provisional (carried forward, not yet published); no switch can happen on them."""
     out = np.empty(len(raw), dtype=object)
     cur, run, last = raw[0], 0, None
     for i, v in enumerate(raw):
         run = run + 1 if v == last else 1
         last = v
-        if v != cur and run >= n:
+        if v != cur and run >= n and not (hold is not None and hold[i]):
             cur = v
         out[i] = cur
     return out
 
 
-def trend_flags(price, length, n_confirm):
+def trend_flags(price, length, n_confirm, hold=None):
     above = (price > price.rolling(length).mean()).values
-    return confirm(above, n_confirm).astype(bool) if n_confirm > 1 else above
+    return confirm(above, n_confirm, hold).astype(bool) if n_confirm > 1 else above
 
 
-def run(d, ma_len=200, ma_confirm=5, regime_confirm=5, trend_out='10y', alloc=None):
+def provisional(dates, fred):
+    """Rows built on carried-forward inputs: dates after the last published HY spread / 1Y / 10Y value.
+    Returns {'regime': mask, 'ty': mask, 'waiting': {'regime': [series], 'ty': [series]}}."""
+    last = {k: fred[sid].index.max() for k, sid in (('HY spread', 'BAMLH0A0HYM2'), ('1Y yield', 'DGS1'),
+                                                    ('10Y yield', 'DGS10')) if sid in fred and len(fred[sid])}
+    d = dates.values
+    wait = lambda names: [k for k in names if k in last and dates.iloc[-1] > last[k]]
+    ty = d > np.datetime64(last['10Y yield']) if '10Y yield' in last else np.zeros(len(d), bool)
+    reg = np.zeros(len(d), bool)
+    for k in last:
+        reg |= d > np.datetime64(last[k])
+    return {'regime': reg, 'ty': ty, 'waiting': {'regime': wait(list(last)), 'ty': wait(['10Y yield'])}}
+
+
+def run(d, ma_len=200, ma_confirm=5, regime_confirm=5, trend_out='10y', alloc=None, prov=None):
     """Full-history backtest. Returns daily frame with regime, raw regime, thresholds, trend flags,
-    target weights (decided at close t) and held weights (lagged one day), and portfolio return."""
+    target weights (decided at close t) and held weights (lagged one day), and portfolio return.
+    prov: provisional() masks; regime and 10Y confirmations can't happen on provisional rows."""
     alloc = alloc or BASE_ALLOC
+    prov = prov or {}
     hy_thr = rolling_threshold(d['date'], d['hy'], 10, 0.5)
     sl_thr = rolling_threshold(d['date'], d['slope'], 10, 0.5)
     raw = np.where(d['hy'].values > hy_thr, 'Growth', np.where(d['slope'].values < sl_thr, 'Inflation', 'Slowdown'))
-    reg = confirm(raw, regime_confirm)
+    reg = confirm(raw, regime_confirm, prov.get('regime'))
     up_s = trend_flags(d['spx'], ma_len, ma_confirm)
-    up_t = trend_flags(d['ty_tr_idx'], ma_len, ma_confirm)
+    up_t = trend_flags(d['ty_tr_idx'], ma_len, ma_confirm, prov.get('ty'))
     up_g = trend_flags(d['gold'], ma_len, ma_confirm)
     A = np.array([alloc[r] for r in reg])
     ok = np.c_[up_s, up_t, up_g]

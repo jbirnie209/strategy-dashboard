@@ -1,10 +1,12 @@
 """Nightly: pull the latest FRED series and market prices and append them to data/.
 
 FRED: official API when FRED_API_KEY is set, otherwise the public fredgraph CSV.
+Treasury: the 1Y and 10Y yields come out the same afternoon on the US Treasury's daily par yield curve (the source of
+FRED's DGS1/DGS10, which FRED posts a day later). Saved to data/treasury.csv and used for days FRED doesn't have yet.
 Prices: Yahoo Finance daily bars, chain-linked onto the workbook history so levels stay continuous.
 A failed source is logged and skipped; the previous data stays in place.
 """
-import os, io, sys, pathlib, datetime as dt
+import os, io, re, sys, pathlib, datetime as dt
 import numpy as np, pandas as pd, requests
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -58,6 +60,64 @@ def fetch_fred(sid, start):
         s = pd.Series(df.iloc[:, 1].values, index=df.iloc[:, 0].values)
     s.index = pd.to_datetime(s.index)
     return pd.to_numeric(s.replace('.', np.nan), errors='coerce').dropna()
+
+
+TREASURY_URL = 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml'
+TREASURY_COLS = {'BC_1YEAR': 'DGS1', 'BC_10YEAR': 'DGS10'}
+
+
+def parse_treasury(xml):
+    """Daily par yield curve XML (Atom feed) -> DataFrame indexed by date with DGS1 and DGS10 (%)."""
+    rows = {}
+    for block in re.findall(r'<m:properties>(.*?)</m:properties>', xml, flags=re.S):
+        d = re.search(r'<d:NEW_DATE[^>]*>([0-9-]{10})', block)
+        if not d:
+            continue
+        rec = {}
+        for tag, col in TREASURY_COLS.items():
+            v = re.search(rf'<d:{tag}[^>]*>([0-9.]+)</d:{tag}>', block)
+            if v:
+                rec[col] = float(v.group(1))
+        if rec:
+            rows[pd.Timestamp(d.group(1))] = rec
+    return pd.DataFrame.from_dict(rows, orient='index').sort_index()
+
+
+def update_treasury():
+    """Fetch this month and last month from Treasury and merge into data/treasury.csv. Failures are logged."""
+    path = DATA / 'treasury.csv'
+    old = pd.read_csv(path, parse_dates=['date']).set_index('date') if path.exists() else pd.DataFrame()
+    today = pd.Timestamp(dt.datetime.now(dt.timezone.utc).date())
+    frames = []
+    for m in sorted({(today - pd.Timedelta(days=k)).strftime('%Y%m') for k in (0, 20)}):
+        try:
+            r = requests.get(TREASURY_URL, params={'data': 'daily_treasury_yield_curve', 'field_tdr_date_value_month': m},
+                             headers=UA, timeout=30)
+            r.raise_for_status()
+            f = parse_treasury(r.text)
+            print(f'Treasury {m}: {len(f)} days' + (f', last {f.index.max().date()} 1Y {f.DGS1.iloc[-1]} 10Y {f.DGS10.iloc[-1]}' if len(f) else ''))
+            frames.append(f)
+        except Exception as e:
+            print(f'Treasury {m}: FAILED ({e})')
+    new = pd.concat(frames) if frames else pd.DataFrame()
+    if len(new):
+        merged = pd.concat([old[~old.index.isin(new.index)], new]).sort_index() if len(old) else new
+        merged = merged[merged.index >= today - pd.Timedelta(days=LOOKBACK_DAYS * 2)]   # only the recent overlay is needed
+        merged.rename_axis('date').reset_index().to_csv(path, index=False, date_format='%Y-%m-%d')
+        old = merged
+    return old
+
+
+def with_treasury(fred, tsy):
+    """FRED series with Treasury's same-day 1Y/10Y yields added for dates FRED hasn't published yet."""
+    fred = dict(fred)
+    for col in TREASURY_COLS.values():
+        if col in fred and len(tsy) and col in tsy:
+            t = tsy[col].dropna()
+            f = fred[col]
+            t = t[t.index > (f.index.max() if len(f) else pd.Timestamp.min)]
+            fred[col] = pd.concat([f, t]).sort_index()
+    return fred
 
 
 def fetch_yahoo(sym, days=LOOKBACK_DAYS):
@@ -224,4 +284,4 @@ def update_daily(fred):
 
 
 if __name__ == '__main__':
-    update_daily(update_fred())
+    update_daily(with_treasury(update_fred(), update_treasury()))

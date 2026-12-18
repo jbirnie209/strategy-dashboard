@@ -3,6 +3,7 @@ import json, pathlib, datetime as dt
 import numpy as np, pandas as pd
 import model as M
 import checklist
+from update import with_treasury
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DATA, SITE = ROOT / 'data', ROOT / 'site'
@@ -22,8 +23,12 @@ def ds(ts):
 def main():
     daily = pd.read_csv(DATA / 'daily.csv', parse_dates=['date'])
     fred = {p.stem: pd.read_csv(p, parse_dates=['date']).set_index('date')['value'] for p in (DATA / 'fred').glob('*.csv')}
+    tp = DATA / 'treasury.csv'
+    if tp.exists():                            # same-day 1Y/10Y from Treasury for days FRED hasn't posted yet
+        fred = with_treasury(fred, pd.read_csv(tp, parse_dates=['date']).set_index('date'))
     d = M.prepare(daily)
-    base = M.run(d, **M.REC)                   # regimes and trend flags
+    prov = M.provisional(d.date, fred)         # rows on carried-forward inputs: no confirmations on them
+    base = M.run(d, **M.REC, prov=prov)        # regimes and trend flags
     res = M.live(d, base)                      # live rule: 5 assets, S&P and Russell sized by 'A + B'
     prev = M.live(d, base, M.ALLOC_3)          # previous 3-asset rule, for comparison
     z_hy, z_sl, dep = M.depth(d, res)
@@ -155,11 +160,12 @@ def main():
             if x != L.raw:
                 break
             n += 1
-        pending = {'regime': L.raw, 'days': n, 'needed': M.REC['regime_confirm']}
+        pending = {'regime': L.raw, 'days': n, 'needed': M.REC['regime_confirm'], 'provisional': bool(prov['regime'][-1])}
     pl = P.dropna().iloc[-1]
     blend = np.array([[M.LIVE_ALLOC[g].get(a, 0) for a in M.LIVE_ASSETS] for g in M.REGS]).T @ pl.values
     pulse = {
         'asof': last.strftime('%Y-%m-%d'), 'regime': L.regime, 'since': since, 'pending': pending,
+        'provisional': {k: prov['waiting'][k] for k in ('regime', 'ty') if prov[k][-1]},
         'hy': round(float(dd.hy.iloc[-1]), 3), 'hy_med': round(float(L.hy_thr), 3),
         'slope': round(float(dd.slope.iloc[-1]), 3), 'sl_med': round(float(L.sl_thr), 3),
         'obs': {k: fred[sid].index.max().strftime('%Y-%m-%d') for k, sid in
@@ -181,7 +187,7 @@ def main():
     out = {'generated': dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%MZ'),
            'pulse': pulse, 'assets': asset_meta, 'stats': stats, 'series': series, 'weekly': weekly,
            'macro': macro, 'spans': spans, 'annual': annual, 'by_regime': by_regime, 'changes': changes,
-           'checklist': checklist.build(d, res, fred, pulse['asof'])}
+           'checklist': checklist.build(d, res, fred, pulse['asof'], prov)}
     SITE.mkdir(exist_ok=True)
     (SITE / 'data.json').write_text(json.dumps(out, separators=(',', ':')))
     print('data.json', round((SITE / 'data.json').stat().st_size / 1024), 'KB; as of', pulse['asof'], pulse['regime'])

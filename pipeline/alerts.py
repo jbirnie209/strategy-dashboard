@@ -28,10 +28,16 @@ def main(prev_path, new_path, out_path):
         title = f"Regime change: {old['regime']} → {new['regime']}"
         items.append(f"**Regime confirmed: {new['regime']}** (was {old['regime']}).")
     pn, po = new.get('pending'), old.get('pending')
+    # no alerts on provisional signals (inputs carried forward until FRED/Treasury publish); compare with the last
+    # final reading instead, so a signal alerts once its data is in
+    if pn and pn.get('provisional'):
+        pn = None
+    if po and po.get('provisional'):
+        po = None
     if pn and (not po or po['regime'] != pn['regime']):
         title = title or f"Regime signal: {pn['regime']} (day {pn['days']} of {pn['needed']})"
         items.append(f"Raw signal now reads **{pn['regime']}**: day {pn['days']} of {pn['needed']} needed to confirm.")
-    elif po and not pn and new['regime'] == old['regime']:
+    elif po and not pn and new['regime'] == old['regime'] and not new.get('pending'):
         title = title or f"{po['regime']} signal faded"
         items.append(f"The {po['regime']} signal faded before confirming; regime stays {new['regime']}.")
     if any(abs(a - b) > 0.005 for a, b in zip(new['target'], old.get('target', []))) or len(new['target']) != len(old.get('target', [])):

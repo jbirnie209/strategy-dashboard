@@ -127,7 +127,8 @@ function renderPulse() {
   $("regimeSince").textContent = `confirmed · since ${fmtDate(p.since)}`;
   if (p.pending) {
     $("pending").hidden = false;
-    $("pending").textContent = `Raw signal reads ${p.pending.regime}: day ${p.pending.days} of ${p.pending.needed} needed to confirm a switch.`;
+    $("pending").textContent = `Raw signal reads ${p.pending.regime}: day ${p.pending.days} of ${p.pending.needed} needed to confirm a switch.`
+      + (p.pending.provisional ? " Today's reading is provisional until the FRED/Treasury data is out, so it can't confirm yet." : "");
   }
   $("hyVal").textContent = p.hy.toFixed(2) + "%";
   const obs = k => p.obs && p.obs[k] && p.obs[k] < p.asof ? ` · FRED to ${fmtDate(p.obs[k]).replace(/ \d{4}$/, "")}` : "";
@@ -416,7 +417,7 @@ function renderChecklist() {
   t.replaceChildren(el("tr", {}, el("th", {}, "Check"), el("th", {}, "Y/N"), el("th", {}, "Detail")));
   for (const r of c.rows) {
     const yn = r.yes == null ? "–" : r.yes ? "Y" : "N";
-    const show = r.yes == null || r.yes || r.attention || r.check === "Data current";
+    const show = r.yes == null || r.yes || r.attention || r.check === "Data current" || r.check === "Signals final";
     t.append(el("tr", { class: r.attention ? "hit" : "" },
       el("td", {}, r.check), el("td", {}, yn), el("td", { class: r.yes ? "" : "dim" }, show ? r.detail : "")));
   }
