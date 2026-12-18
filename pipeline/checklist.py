@@ -112,7 +112,7 @@ def build(d, res, fred, asof, prov=None):
 
     verdict = f'Trade at next session: {detail}' if moved else 'No action today'
     if p_reg or p_ty:                          # say what is still waiting on data
-        verdict += ' · regime and 10Y signals provisional until today\'s FRED/Treasury data is out'
+        verdict += f" · {'regime and 10Y' if p_reg and p_ty else 'regime' if p_reg else '10Y'} signals {note('regime' if p_reg else 'ty')}"
     rows.insert(1, {'check': 'Signals final', 'yes': not (p_reg or p_ty), 'attention': False,
                     'detail': ('Regime' + (' and 10Y' if p_ty else '') + ' signals ' + note('regime')
                                + '; confirmations wait for it') if p_reg else
