@@ -96,6 +96,7 @@ def main():
         p_last, ma_last = float(px.iloc[-1]), float(mv.iloc[-1])
         meta = {'key': key, 'name': name, 'ma_len': n, 'price': round(p_last, 5), 'ma': round(ma_last, 5),
                 'dist': round(p_last / ma_last - 1, 4), 'above': bool(p_last > ma_last), 'in_rules': n == 200}
+        meta['asof'] = min(last, fred['DGS10'].index.max()).strftime('%Y-%m-%d') if key == 'ty' else last.strftime('%Y-%m-%d')
         if key in M.LIVE_ASSETS:
             meta['confirmed_up'] = bool(res[f'{key}_up200' if key in ('spx', 'r2k') else 'up_' + key].iloc[-1])
         asset_meta.append(meta)
@@ -184,7 +185,11 @@ def main():
                  'leverage': M.LEVERAGE, 'target_vol': round(float(stats['Max']['spx']['vol']), 4),
                  'rv_lev': round(float(np.std(lev[-63:]) * np.sqrt(261)), 4)},
     }
-    out = {'generated': dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%MZ'),
+    try:
+        fetched = json.loads((DATA / 'fetched.json').read_text())
+    except (OSError, ValueError):
+        fetched = {}
+    out = {'generated': dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%MZ'), 'fetched': fetched,
            'pulse': pulse, 'assets': asset_meta, 'stats': stats, 'series': series, 'weekly': weekly,
            'macro': macro, 'spans': spans, 'annual': annual, 'by_regime': by_regime, 'changes': changes,
            'checklist': checklist.build(d, res, fred, pulse['asof'], prov)}

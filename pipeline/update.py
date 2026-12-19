@@ -6,7 +6,7 @@ FRED's DGS1/DGS10, which FRED posts a day later). Saved to data/treasury.csv and
 Prices: Yahoo Finance daily bars, chain-linked onto the workbook history so levels stay continuous.
 A failed source is logged and skipped; the previous data stays in place.
 """
-import os, io, re, sys, pathlib, datetime as dt
+import os, io, re, sys, json, pathlib, datetime as dt
 import numpy as np, pandas as pd, requests
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -42,6 +42,8 @@ HISTORY_TOL = 0.001          # saved prices on or before the relink anchor may n
 LEVEL_TOL = 0.0025           # futures columns must match Yahoo's own close within 0.25%
 LEVEL_COLS = ['spx', 'r2k', 'gold', 'wti']
 MOVE_LIMITS = {'spx': 0.06, 'r2k': 0.06, 'gold': 0.06, 'wti': 0.12}   # one-day moves flagged for review
+REVISE_TOL = 0.005           # a saved close may later be revised (settlement) by up to 0.5%; bigger revisions are refused
+TICKS = {'spx': 0.25, 'r2k': 0.10}   # ES and RTY trade in these ticks; a close off the tick is an index settlement value
 
 
 def fetch_fred(sid, start):
@@ -105,6 +107,7 @@ def update_treasury():
         merged = merged[merged.index >= today - pd.Timedelta(days=LOOKBACK_DAYS * 2)]   # only the recent overlay is needed
         merged.rename_axis('date').reset_index().to_csv(path, index=False, date_format='%Y-%m-%d')
         old = merged
+        stamp('treasury')
     return old
 
 
@@ -136,6 +139,17 @@ def fetch_yahoo(sym, days=LOOKBACK_DAYS):
     return s
 
 
+def stamp(key):
+    """Record when a source was last fetched successfully (data/fetched.json), shown on the dashboard."""
+    path = DATA / 'fetched.json'
+    try:
+        cur = json.loads(path.read_text())
+    except (OSError, ValueError):
+        cur = {}
+    cur[key] = dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    path.write_text(json.dumps(cur, indent=1) + '\n')
+
+
 def update_fred():
     fred, failures = {}, 0
     for sid in FRED_IDS:
@@ -154,6 +168,8 @@ def update_fred():
             failures += 1
             print(f'FRED {sid}: FAILED ({e})')
         fred[sid] = old
+    if failures < len(FRED_IDS):
+        stamp('fred')
     return fred
 
 
@@ -182,7 +198,28 @@ def link_prices(daily, quotes, anchor):
     return daily
 
 
-def check_prices(before, after, quotes, anchor):
+def protect_saved(before, after, quotes):
+    """Keep saved closes that Yahoo later revises by more than REVISE_TOL. On a quarterly expiry (e.g. 18 Dec 2026)
+    Yahoo replaces ES=F/RTY=F's close with the expiring contract's final settlement (the index's opening print),
+    so the price saved after the close (the new front month, as shown on the day) is the one to keep."""
+    b = before.set_index('date')
+    a = after.set_index('date').copy()
+    kept = {}
+    for col in quotes:
+        if col not in b:
+            continue
+        common = b.index.intersection(a.index)
+        x, y = b.loc[common, col], a.loc[common, col]
+        ok = x.notna() & y.notna()
+        ch = (y[ok] / x[ok] - 1)
+        for t, v in ch[ch.abs() > REVISE_TOL].items():
+            print(f'{col}: kept saved {x[t]:.2f} on {t.date()} (Yahoo now shows {y[t]:.2f}, {v:+.2%})')
+            a.loc[t, col] = x[t]
+            kept.setdefault(col, set()).add(t)
+    return a.reset_index(), kept
+
+
+def check_prices(before, after, quotes, anchor, kept=None):
     """Controls on the linked prices. Returns (errors, warnings); any error means the price update is not saved.
     1. history guard: values on or before the anchor must not move (beyond rounding)
     2. level check: futures columns track the raw Yahoo contract, so the last common close must match it
@@ -205,12 +242,20 @@ def check_prices(before, after, quotes, anchor):
         q = quotes.get(col)
         if q is None or col not in a:
             continue
-        common = a.index[a.index.isin(q.dropna().index)]
+        common = a.index[a.index.isin(q.dropna().index) & ~a.index.isin(list((kept or {}).get(col, ())))]
         if len(common):
             t = common[-1]
             gap = a.loc[t, col] / q[t] - 1
             if abs(gap) > LEVEL_TOL:
                 errors.append(f'Level check: {col} is {a.loc[t, col]:.2f} on {t.date()} but Yahoo closed at {q[t]:.2f} ({gap:+.2%})')
+    for col, tick in TICKS.items():                  # new closes off the futures tick: an index settlement, not a trade
+        q = quotes.get(col)
+        if q is None:
+            continue
+        for t in a.index[(a.index > b.index.max()) & a.index.isin(q.index)]:
+            if abs(q[t] / tick - round(q[t] / tick)) > 1e-6:
+                warnings.append(f'Settlement value: {col} close {q[t]:.2f} on {t.date()} is not a futures trade price '
+                                f'(likely contract expiry), please check against the front-month close')
     recent = a[a.index > anchor - pd.Timedelta(days=7)]
     for col, lim in MOVE_LIMITS.items():
         if col in recent:
@@ -254,8 +299,8 @@ def update_daily(fred):
     new = daily.date > last
     old_dates = daily.date[~new]
     anchor = old_dates.iloc[-RELINK_ROWS - 1]       # re-link from a few rows back to fix late or partial bars
-    linked = link_prices(daily, quotes, anchor)
-    errors, warnings = check_prices(before, linked, quotes, anchor)
+    linked, kept = protect_saved(before, link_prices(daily, quotes, anchor), quotes)
+    errors, warnings = check_prices(before, linked, quotes, anchor, kept)
     report(errors, warnings)
     if errors:                                       # keep the saved prices; rates below still update
         print('Price update NOT saved because a check failed')
@@ -263,6 +308,8 @@ def update_daily(fred):
         new = daily.date > last
     else:
         daily = linked
+        if quotes:
+            stamp('prices')
     # rates and spreads: recompute the recent tail from FRED (picks up late publications)
     tail = daily.date > last - pd.Timedelta(days=LOOKBACK_DAYS)
     idx = daily.date[tail]

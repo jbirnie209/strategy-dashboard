@@ -69,3 +69,29 @@ def test_market_holidays():
     for day in ['2026-11-26', '2026-12-25', '2027-01-01', '2026-04-03', '2027-03-26', '2026-06-19', '2026-07-03']:
         assert day in h, day
     assert '2026-11-11' not in h and '2026-10-12' not in h   # Veterans Day, Columbus Day: market open
+
+
+def test_expiry_settlement_revision_is_refused():
+    """18 Dec 2026 (quarterly expiry): saved after the close at 7373 (new front month); Yahoo later replaced the bar
+    with the expiring contract's settlement 7215.06. The saved close must stay."""
+    before = pd.DataFrame({'date': pd.to_datetime(['2026-12-16', '2026-12-17', '2026-12-18']),
+                           'spx': [6972.25, 7196.25, 7373.0], 'gold': [3638.8, 3734.6, 3675.1]})
+    after = before.copy()
+    after.loc[2, 'spx'] = 7215.06                     # expiry settlement
+    after.loc[2, 'gold'] = 3677.9                     # ordinary settlement revision, accepted
+    q = {'spx': pd.Series(dtype=float), 'gold': pd.Series(dtype=float)}
+    out, kept = U.protect_saved(before, after, q)
+    out = out.set_index('date')
+    assert out.loc['2026-12-18', 'spx'] == 7373.0
+    assert out.loc['2026-12-18', 'gold'] == 3677.9
+    yq = {'spx': pd.Series([7196.25, 7215.06], index=pd.to_datetime(['2026-12-17', '2026-12-18']))}
+    errors, _ = U.check_prices(before, out.reset_index(), yq, pd.Timestamp('2026-12-16'), kept)
+    assert errors == []                               # level check uses 17 Dec, not the refused 18 Dec bar
+
+
+def test_new_close_off_the_tick_is_flagged():
+    before = pd.DataFrame({'date': pd.to_datetime(['2026-12-17']), 'spx': [7196.25]})
+    after = pd.DataFrame({'date': pd.to_datetime(['2026-12-17', '2026-12-18']), 'spx': [7196.25, 7215.06]})
+    q = {'spx': pd.Series([7196.25, 7215.06], index=after.date)}
+    _, warnings = U.check_prices(before, after, q, pd.Timestamp('2026-12-17'))
+    assert any(w.startswith('Settlement value') for w in warnings)

@@ -136,3 +136,5 @@ html,body{overscroll-behavior-y:contain}
 .navRow input{font:14px 'JetBrains Mono',monospace;background:var(--tile);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px;width:160px}
 .tbl.checks th,#sizeTbl th{position:static}
 #sizeTbl td:first-child{font-family:Inter,system-ui,sans-serif}
+footer .sources{text-align:left;padding-left:18px;margin:6px auto 12px;max-width:640px}
+footer .sources li{margin:2px 0}

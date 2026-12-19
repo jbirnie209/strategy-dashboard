@@ -156,6 +156,7 @@
 
       <section class="card wide" id="assetCard" data-card="Assets vs trend">
         <div class="row"><span class="lbl">Assets vs trend</span><span class="muted xs">distance from moving average</span></div>
+        <p class="muted xs" id="assetAsOf"></p>
         <div class="pills" id="assetPills"></div>
         <div class="assetList" id="assetList"></div>
         <p class="muted xs">Tap an asset to chart it with its moving average and regime bands.</p>
@@ -176,6 +177,19 @@
 
     <footer class="muted xxs" id="foot">
       Backtest from 1987 with the live rules. Growth 40 S&amp;P / 40 Russell 2000 / 20 gold (80 S&amp;P / 20 gold before the Russell has a year of history, Sep 2002); Inflation 60 S&amp;P / 20 gold / 20 WTI; Slowdown 100% 10Y. S&amp;P and Russell kept in thirds by their 50/100/200-day trends and halved on volatility spikes; 10Y, gold and WTI on 200-day trends; 5-day confirmation; trend-out to 10Y. Levered view = cash + 2.1 × (strategy − cash). Not investment advice.
+      <p><b>Data sources.</b> Dates are US trading days and times are US Eastern (ET).</p>
+      <ul class="sources">
+        <li>S&amp;P 500: CME E-mini S&amp;P 500 futures, front month (ES=F), daily close via Yahoo Finance.</li>
+        <li>Russell 2000: CME E-mini Russell 2000 futures, front month (RTY=F), via Yahoo Finance.</li>
+        <li>Gold: COMEX gold futures, front month (GC=F), via Yahoo Finance.</li>
+        <li>WTI crude: NYMEX WTI futures, front month (CL=F), via Yahoo Finance.</li>
+        <li>10Y Treasury: total return computed from the 10-year constant-maturity yield: US Treasury daily par yield curve (same day), FRED DGS10 (next day).</li>
+        <li>Yield curve slope: 10-year minus 1-year Treasury yield (US Treasury; FRED DGS10, DGS1).</li>
+        <li>High-yield spread: ICE BofA US High Yield Index option-adjusted spread (FRED BAMLH0A0HYM2).</li>
+        <li>Cash and financing: 3-month Treasury bill rate (FRED DTB3).</li>
+        <li>Macro panel (all FRED): Sahm rule real-time (SAHMREALTIME), unemployment rate (UNRATE), Chicago Fed financial conditions (NFCI), initial jobless claims (ICSA), 10-year real yield (DFII10).</li>
+        <li>History before 22 Oct 2026 comes from the strategy workbook; later data is fetched automatically each weekday.</li>
+      </ul>
       <div class="themes" id="themes" aria-label="Colour theme"></div>
     </footer>
   </div>

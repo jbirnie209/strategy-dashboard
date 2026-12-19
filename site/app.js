@@ -34,6 +34,10 @@ const alpha = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba($
 const pct = (x, d = 1) => x == null ? "—" : (x * 100).toFixed(d).replace("-", "−") + "%";
 const signed = (x, d = 2) => x == null ? "—" : (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(d);
 const fmtDate = s => new Date(s + "T00:00:00Z").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+// trading dates are already US (New York) dates; clock times are shown in US Eastern time
+const fmtET = iso => iso ? new Date(iso).toLocaleString("en-AU", { timeZone: "America/New_York", weekday: "short", day: "numeric",
+  month: "short", hour: "numeric", minute: "2-digit", hour12: true }).replace(",", "") + " ET" : "";
+const fmtDay = s => new Date(s + "T12:00:00Z").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).replace(",", "");
 const el = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -120,7 +124,7 @@ const line = (label, data, color, extra = {}) => ({ label, data, borderColor: co
 // ---------- pulse ----------
 function renderPulse() {
   const p = D.pulse;
-  $("stamp").textContent = `Data to ${fmtDate(p.asof)} · built ${D.generated.replace("T", " ").replace("Z", " UTC")}`;
+  $("stamp").textContent = `Data to the ${fmtDate(p.asof)} close · updated ${fmtET(D.generated)}`;
   const ri = REGS.indexOf(p.regime);
   $("regimeName").textContent = p.regime;
   $("regimeName").style.color = C.reg[ri];
@@ -376,9 +380,14 @@ function renderMacro() {
 function renderAssets() {
   const list = $("assetList");
   list.replaceChildren();
+  const ty = D.assets.find(a => a.key === "ty"), f = D.fetched || {};
+  $("assetAsOf").textContent = `Latest prices: ${fmtDay(D.pulse.asof)} close (CME futures, session ends 5:00 pm ET)`
+    + (f.prices ? `, fetched ${fmtET(f.prices)}` : "")
+    + (ty ? `. 10Y yield: ${fmtDay(ty.asof)} (US Treasury, published late afternoon ET)` : "") + ".";
   for (const a of D.assets) {
     const row = el("button", { class: "assetRow", type: "button", "aria-expanded": String(state.openAsset === a.key) },
-      el("span", {}, a.name, " ", el("span", { class: "tag" }, `${a.ma_len}d${a.in_rules ? "" : " · not in rules"}`)),
+      el("span", {}, a.name, " ", el("span", { class: "tag" }, `${a.ma_len}d${a.in_rules ? "" : " · not in rules"}`),
+        a.asof && a.asof < D.pulse.asof ? el("span", { class: "muted xxs" }, ` to ${fmtDate(a.asof).replace(/ \d{4}$/, "")}`) : ""),
       el("span", { class: "num muted xs" }, a.price.toLocaleString("en-US", { maximumFractionDigits: a.price > 100 ? 1 : 4 })),
       el("span", { class: "num" }, `${a.above ? "↑" : "↓"} ${a.dist >= 0 ? "+" : "−"}${Math.abs(a.dist * 100).toFixed(1)}%`));
     row.addEventListener("click", () => { state.openAsset = state.openAsset === a.key ? null : a.key; renderAssets(); });
