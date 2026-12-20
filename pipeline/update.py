@@ -13,7 +13,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 DATA = ROOT / 'data'
 UA = {'User-Agent': 'Mozilla/5.0 (strategy-dashboard nightly update)'}
 FRED_IDS = ['BAMLH0A0HYM2', 'DGS1', 'DGS10', 'DTB3', 'BAA10Y', 'DFII10',
-            'SAHMREALTIME', 'UNRATE', 'NFCI', 'ICSA', 'CPIAUCSL']
+            'SAHMREALTIME', 'UNRATE', 'NFCI', 'ICSA', 'CPIAUCSL', 'T5YIE']
+# Inflation Compass tab: Yahoo adjusted closes (dividends in) for these ETFs, full history, saved to data/compass.csv
+COMPASS_ETFS = ['XLE', 'XLK', 'XLU', 'XLP', 'XLI', 'XLF', 'XLB', 'XLV', 'IEF', 'SPY']
 # column -> (Yahoo symbol, transform from Yahoo quote to the workbook's convention)
 PRICES = {'spx': ('ES=F', lambda x: x),            # S&P 500 e-mini front month
           'gold': ('GC=F', lambda x: x),           # COMEX gold front month
@@ -65,18 +67,21 @@ def fetch_fred(sid, start):
 
 
 TREASURY_URL = 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml'
-TREASURY_COLS = {'BC_1YEAR': 'DGS1', 'BC_10YEAR': 'DGS10'}
+TREASURY_COLS = {'BC_1YEAR': 'DGS1', 'BC_5YEAR': 'DGS5', 'BC_10YEAR': 'DGS10'}
+TREASURY_REAL_COLS = {'TC_5YEAR': 'DFII5'}          # real par yield curve; T5YIE = DGS5 - DFII5 (as FRED computes it)
+TREASURY_FEEDS = {'daily_treasury_yield_curve': TREASURY_COLS, 'daily_treasury_real_yield_curve': TREASURY_REAL_COLS}
 
 
-def parse_treasury(xml):
-    """Daily par yield curve XML (Atom feed) -> DataFrame indexed by date with DGS1 and DGS10 (%)."""
+def parse_treasury(xml, cols=None):
+    """Treasury yield curve XML (Atom feed) -> DataFrame indexed by date, one column per mapped tag (%)."""
+    cols = cols or TREASURY_COLS
     rows = {}
     for block in re.findall(r'<m:properties>(.*?)</m:properties>', xml, flags=re.S):
         d = re.search(r'<d:NEW_DATE[^>]*>([0-9-]{10})', block)
         if not d:
             continue
         rec = {}
-        for tag, col in TREASURY_COLS.items():
+        for tag, col in cols.items():
             v = re.search(rf'<d:{tag}[^>]*>([0-9.]+)</d:{tag}>', block)
             if v:
                 rec[col] = float(v.group(1))
@@ -91,19 +96,24 @@ def update_treasury():
     old = pd.read_csv(path, parse_dates=['date']).set_index('date') if path.exists() else pd.DataFrame()
     today = pd.Timestamp(dt.datetime.now(dt.timezone.utc).date())
     frames = []
-    for m in sorted({(today - pd.Timedelta(days=k)).strftime('%Y%m') for k in (0, 20)}):
-        try:
-            r = requests.get(TREASURY_URL, params={'data': 'daily_treasury_yield_curve', 'field_tdr_date_value_month': m},
-                             headers=UA, timeout=30)
-            r.raise_for_status()
-            f = parse_treasury(r.text)
-            print(f'Treasury {m}: {len(f)} days' + (f', last {f.index.max().date()} 1Y {f.DGS1.iloc[-1]} 10Y {f.DGS10.iloc[-1]}' if len(f) else ''))
-            frames.append(f)
-        except Exception as e:
-            print(f'Treasury {m}: FAILED ({e})')
-    new = pd.concat(frames) if frames else pd.DataFrame()
+    for feed, cols in TREASURY_FEEDS.items():
+        parts = []
+        for m in sorted({(today - pd.Timedelta(days=k)).strftime('%Y%m') for k in (0, 20)}):
+            try:
+                r = requests.get(TREASURY_URL, params={'data': feed, 'field_tdr_date_value_month': m}, headers=UA, timeout=30)
+                r.raise_for_status()
+                f = parse_treasury(r.text, cols)
+                print(f'Treasury {feed} {m}: {len(f)} days' + (f', last {f.index.max().date()} {f.iloc[-1].to_dict()}' if len(f) else ''))
+                parts.append(f)
+            except Exception as e:
+                print(f'Treasury {feed} {m}: FAILED ({e})')
+        if parts:
+            frames.append(pd.concat(parts))
+    new = pd.concat(frames, axis=1) if frames else pd.DataFrame()
     if len(new):
-        merged = pd.concat([old[~old.index.isin(new.index)], new]).sort_index() if len(old) else new
+        new = new.T.groupby(level=0).last().T if new.columns.duplicated().any() else new
+    if len(new):
+        merged = new.combine_first(old).sort_index() if len(old) else new
         merged = merged[merged.index >= today - pd.Timedelta(days=LOOKBACK_DAYS * 2)]   # only the recent overlay is needed
         merged.rename_axis('date').reset_index().to_csv(path, index=False, date_format='%Y-%m-%d')
         old = merged
@@ -120,6 +130,11 @@ def with_treasury(fred, tsy):
             f = fred[col]
             t = t[t.index > (f.index.max() if len(f) else pd.Timestamp.min)]
             fred[col] = pd.concat([f, t]).sort_index()
+    if 'T5YIE' in fred and len(tsy) and {'DGS5', 'DFII5'} <= set(tsy):
+        t = (tsy.DGS5 - tsy.DFII5).dropna().round(2)
+        f = fred['T5YIE']
+        t = t[t.index > (f.index.max() if len(f) else pd.Timestamp.min)]
+        fred['T5YIE'] = pd.concat([f, t]).sort_index()
     return fred
 
 
@@ -148,6 +163,52 @@ def stamp(key):
         cur = {}
     cur[key] = dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     path.write_text(json.dumps(cur, indent=1) + '\n')
+
+
+def fetch_yahoo_adj(sym, start='1998-07-01'):
+    """Full-history daily adjusted closes (splits and dividends) from Yahoo, completed sessions only."""
+    p1 = int(pd.Timestamp(start, tz='UTC').timestamp())
+    p2 = int(dt.datetime.now(dt.timezone.utc).timestamp())
+    r = requests.get(f'https://query1.finance.yahoo.com/v8/finance/chart/{sym}', headers=UA, timeout=30,
+                     params=dict(period1=p1, period2=p2, interval='1d', events='div,split'))
+    r.raise_for_status()
+    res = r.json()['chart']['result'][0]
+    tz = res['meta'].get('exchangeTimezoneName', 'America/New_York')
+    local = pd.to_datetime(np.array(res['timestamp']), unit='s', utc=True).tz_convert(tz)
+    adj = res['indicators']['adjclose'][0]['adjclose']
+    s = pd.Series(adj, index=local.tz_localize(None).normalize(), dtype=float).dropna()
+    s = s[~s.index.duplicated(keep='last')]
+    now = pd.Timestamp.now(tz=tz)
+    if len(s) and s.index[-1] == now.tz_localize(None).normalize() and now.hour < 17:
+        s = s.iloc[:-1]
+    return s
+
+
+def update_compass():
+    """Replace data/compass.csv with Yahoo adjusted history, but only if every ETF came back with full history."""
+    path = DATA / 'compass.csv'
+    old = pd.read_csv(path, parse_dates=['date']).set_index('date') if path.exists() else pd.DataFrame()
+    got = {}
+    for sym in COMPASS_ETFS:
+        try:
+            got[sym] = fetch_yahoo_adj(sym)
+            print(f'Yahoo adj {sym}: {len(got[sym])} days {got[sym].index.min().date()} to {got[sym].index.max().date()}, '
+                  f'last {got[sym].iloc[-1]:.2f}')
+        except Exception as e:
+            print(f'Yahoo adj {sym}: FAILED ({e})')
+    short = [k for k, v in got.items() if len(v) < 1000]
+    if len(got) < len(COMPASS_ETFS) or short:
+        print(f'Compass prices NOT updated (missing or short: {sorted(set(COMPASS_ETFS) - set(got)) + short})')
+        return
+    new = pd.DataFrame(got).sort_index()
+    new = new[new.index.dayofweek < 5]
+    if len(old) and new.index.max() < old.index.max():
+        print('Compass prices NOT updated (Yahoo history ends before the saved data)')
+        return
+    new.rename_axis('date').reset_index().to_csv(path, index=False, float_format='%.6g', date_format='%Y-%m-%d')
+    (DATA / 'compass_meta.json').write_text(json.dumps({'source': 'yahoo_adjusted'}) + '\n')
+    stamp('compass')
+    print(f'compass.csv: {len(new)} rows, last {new.index.max().date()}')
 
 
 def update_fred():
@@ -332,3 +393,7 @@ def update_daily(fred):
 
 if __name__ == '__main__':
     update_daily(with_treasury(update_fred(), update_treasury()))
+    try:
+        update_compass()
+    except Exception as e:                       # the Compass tab must never hold back the main update
+        print(f'Compass update FAILED ({e})')

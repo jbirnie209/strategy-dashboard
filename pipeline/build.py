@@ -196,6 +196,11 @@ def main():
     SITE.mkdir(exist_ok=True)
     (SITE / 'data.json').write_text(json.dumps(out, separators=(',', ':')))
     print('data.json', round((SITE / 'data.json').stat().st_size / 1024), 'KB; as of', pulse['asof'], pulse['regime'])
+    try:                                       # Inflation Compass tab (monitor only); never blocks the main page
+        import compass
+        compass.main(d, fred)
+    except Exception as e:
+        print(f'compass.json FAILED ({e!r})')
 
 
 if __name__ == '__main__':

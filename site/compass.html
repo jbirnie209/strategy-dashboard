@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>Inflation Compass</title>
+  <meta name="theme-color" content="#EFE9DF" />
+  <script>
+    // theme: ?theme=navy in the URL, else the last one picked on this device, else Sand
+    (function () {
+      var t = new URLSearchParams(location.search).get("theme");
+      try { if (t) localStorage.setItem("theme", t); else t = localStorage.getItem("theme"); } catch (e) {}
+      if (t === "navy") document.documentElement.setAttribute("data-theme", t);
+    })();
+  </script>
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Countercyclical" />
+  <link rel="apple-touch-icon" href="icon-180.png" />
+  <link rel="icon" href="icon-180.png" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="vendor/chart.umd.js"></script>
+  <script src="vendor/chartjs-adapter-date-fns.bundle.min.js"></script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <div class="row">
+        <h1>Inflation Compass</h1>
+        <div class="pills">
+        <button class="pill icon" id="refresh" aria-label="Refresh data">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg>
+        </button>
+        </div>
+      </div>
+      <nav class="tabs" aria-label="Strategies"><a class="tab" href="./">Countercyclical</a><a class="tab on" href="compass.html" aria-current="page">Inflation Compass</a></nav>
+      <p class="muted small" id="stamp">Loading…</p>
+    </header>
+
+    <main class="grid">
+      <section class="card" id="quadCard">
+        <div class="row"><span class="lbl">Current quadrant</span><span class="tag monitor">monitor only</span></div>
+        <div class="regimeLine">
+          <span class="regimeName" id="quadName">—</span>
+          <span class="muted small" id="quadSince"></span>
+        </div>
+        <p class="muted small" id="quadAxes"></p>
+        <p class="note" id="quadProv" hidden></p>
+        <div class="tiles2">
+          <div class="tile"><div class="muted xs">S&amp;P vs 200-day</div><div class="num big" id="gVal">—</div><div class="muted xxs" id="gCmp"></div></div>
+          <div class="tile"><div class="muted xs">5Y breakeven</div><div class="num big" id="beVal">—</div><div class="muted xxs" id="beCmp"></div></div>
+        </div>
+        <div class="quadGrid" id="quadGrid" aria-label="The four quadrants and what each holds"></div>
+        <p class="muted xxs" id="optA"></p>
+      </section>
+
+      <section class="card" id="icAllocCard">
+        <div class="row"><span class="lbl">Target allocation</span><span class="muted xs" id="icReb"></span></div>
+        <div class="allocBar" id="icBar"></div>
+        <div class="allocRows" id="icRows"></div>
+        <details>
+          <summary>Recent quadrant changes</summary>
+          <div class="changes" id="icChanges"></div>
+        </details>
+      </section>
+
+      <section class="card wide" id="icCheckCard">
+        <div class="row"><span class="lbl">Daily checklist</span><span class="muted xs" id="icCheckAsOf"></span></div>
+        <p class="verdict" id="icVerdict"></p>
+        <table class="tbl checks" id="icCheckTbl"></table>
+      </section>
+
+      <section class="card wide" id="icPerfCard">
+        <div class="row"><span class="lbl">Performance</span><span class="muted xxs" id="icPerfFrom"></span></div>
+        <div class="pills" id="icPerfPills"></div>
+        <div class="tiles4" id="icKpis"></div>
+        <div class="chartBox tall"><canvas id="icEqChart" aria-label="Growth of $1: Inflation Compass and S&amp;P 500 total return, quadrant bands behind" role="img"></canvas></div>
+        <div class="legend xs muted" id="icEqLegend"></div>
+        <div class="stack">
+          <div class="sub">Drawdown</div>
+          <div class="chartBox short"><canvas id="icDdChart" aria-label="Inflation Compass drawdown" role="img"></canvas></div>
+        </div>
+        <details>
+          <summary>Calendar-year returns</summary>
+          <div class="tableBox"><table class="tbl" id="icAnnualTbl"></table></div>
+        </details>
+        <details>
+          <summary>Return by quadrant (since Jul 2003)</summary>
+          <table class="tbl" id="icQuadTbl"></table>
+          <p class="muted xxs">Average return a year while each quadrant was held (simple daily average × 261). Buy and hold rows: each ETF over the same days, whether or not the strategy held it.</p>
+        </details>
+      </section>
+
+      <section class="card wide" id="icIndCard">
+        <div class="row"><span class="lbl">Indicators</span></div>
+        <div class="pills" id="icIndPills"></div>
+        <div class="stack">
+          <div class="row sub"><span>5Y breakeven inflation vs 2% and 60 days ago</span><span class="num xs" id="beNow"></span></div>
+          <div class="chartBox"><canvas id="beChart" aria-label="5-year breakeven inflation with the 2% line and its value 60 trading days earlier" role="img"></canvas></div>
+        </div>
+        <div class="stack">
+          <div class="row sub"><span>Pro-inflation vs defensive basket</span><span class="num xs" id="ratioNow"></span></div>
+          <div class="chartBox"><canvas id="ratioChart" aria-label="Ratio of the pro-inflation basket (XLE, XLI, XLF, XLB) to the defensive basket (XLU, XLV, XLP)" role="img"></canvas></div>
+          <p class="muted xxs">Pro-inflation = ½ XLE + ⅙ each XLI, XLF, XLB; defensive = ⅓ each XLU, XLV, XLP, rebalanced daily. The rule reads the sign of its 60-day trend.</p>
+        </div>
+        <div class="stack">
+          <div class="row sub"><span>S&amp;P 500 vs 200-day (growth signal)</span><span class="num xs" id="spxNow"></span></div>
+          <div class="chartBox"><canvas id="spxChart" aria-label="S&amp;P 500 futures and the 200-day average" role="img"></canvas></div>
+        </div>
+      </section>
+
+      <section class="card wide" id="icAssetCard">
+        <div class="row"><span class="lbl">Assets vs trend</span><span class="muted xs">distance from 200-day average · context only</span></div>
+        <p class="muted xs" id="icAssetAsOf"></p>
+        <div class="pills" id="icAssetPills"></div>
+        <div class="assetList" id="icAssetList"></div>
+        <p class="muted xs">Tap an asset to chart it with its 200-day average and quadrant bands. The Compass has no trend filters; these are for context.</p>
+      </section>
+    </main>
+
+    <footer class="muted xxs" id="foot">
+      Inflation Compass, monitor only (not traded). Daily signals at the close, held from the next session, unlevered, no confirmation days or trend filters. Growth up: S&amp;P 500 above its 200-day average. Inflation rising: 5-year breakeven above 2.0% and either higher than 60 trading days ago or the pro-inflation basket trending up over 60 days. Boom (growth up, inflation rising) holds XLE; Goldilocks (growth up, not rising) XLK; Stagflation (growth down, rising) XLU; Disinflation (growth down, not rising) 50% XLP / 50% IEF. Backtest from Jul 2003. Not investment advice.
+      <p><b>Data sources.</b> Dates are US trading days and times are US Eastern (ET).</p>
+      <ul class="sources">
+        <li>Sector ETFs (XLE, XLK, XLU, XLP, XLI, XLF, XLB, XLV), IEF and SPY: Yahoo Finance adjusted closes (dividends reinvested). Before the first live update: workbook prices plus estimated dividend yields.</li>
+        <li>IEF before Jul 2002: 8-year Treasury total return built from the 10-year yield (FRED DGS10).</li>
+        <li>5-year breakeven inflation: FRED T5YIE (next day); same day from the US Treasury daily par yield curve, 5-year nominal minus 5-year real yield.</li>
+        <li>Growth signal: CME E-mini S&amp;P 500 futures, front month (ES=F), the same series as the Countercyclical tab.</li>
+        <li>Benchmark: S&amp;P 500 total return (SPY, adjusted). Sharpe ratios use the 3-month Treasury bill rate (FRED DTB3).</li>
+      </ul>
+      <div class="themes" id="themes" aria-label="Colour theme"></div>
+    </footer>
+  </div>
+  <script src="layout.js"></script>
+  <script src="compass.js"></script>
+  <script>
+    // self-heal: if the stylesheet or scripts failed to load (a bad network moment or a stale cache),
+    // reload once, bypassing the cache, instead of leaving a page of plain text
+    window.addEventListener("load", function () {
+      var css = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+      var ok = css && typeof Chart !== "undefined" && document.querySelector("canvas");
+      var k = "healed";
+      try {
+        if (ok) { sessionStorage.removeItem(k); return; }
+        if (sessionStorage.getItem(k)) return;
+        sessionStorage.setItem(k, "1");
+      } catch (e) { return; }
+      var u = new URL(location.href); u.searchParams.set("r", Date.now());
+      location.replace(u.toString());
+    });
+  </script>
+</body>
+</html>
