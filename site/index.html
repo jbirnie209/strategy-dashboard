@@ -109,7 +109,7 @@
         <div class="legend xs muted">
           <span><i class="sw" style="background:var(--text)"></i><span id="stratLbl">Strategy</span></span>
           <span><i class="sw" style="background:var(--muted)"></i>60/40</span>
-          <span><i class="sw dash"></i>S&amp;P 500</span>
+          <span><i class="sw dash"></i>S&amp;P 500 TR</span>
           <span><i class="sw" style="background:var(--growth)"></i>Growth</span>
           <span><i class="sw" style="background:var(--inflation)"></i>Inflation</span>
           <span><i class="sw" style="background:var(--slowdown)"></i>Slowdown</span>
@@ -188,6 +188,7 @@
         <li>10Y Treasury: total return computed from the 10-year constant-maturity yield: US Treasury daily par yield curve (same day), FRED DGS10 (next day).</li>
         <li>Yield curve slope: 10-year minus 1-year Treasury yield (US Treasury; FRED DGS10, DGS1).</li>
         <li>High-yield spread: ICE BofA US High Yield Index option-adjusted spread (FRED BAMLH0A0HYM2).</li>
+        <li>Benchmarks: S&amp;P 500 total return (SPY adjusted close via Yahoo Finance from 1993; before that, E-mini price return plus the S&amp;P dividend yield). 60/40 is 60% S&amp;P 500 total return and 40% 10Y Treasury total return.</li>
         <li>Cash and financing: 3-month Treasury bill rate (FRED DTB3).</li>
         <li>Macro panel (all FRED): Sahm rule real-time (SAHMREALTIME), unemployment rate (UNRATE), Chicago Fed financial conditions (NFCI), initial jobless claims (ICSA), 10-year real yield (DFII10).</li>
         <li>History before 22 Oct 2026 comes from the strategy workbook; later data is fetched automatically each weekday.</li>

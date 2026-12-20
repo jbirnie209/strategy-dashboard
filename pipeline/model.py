@@ -23,6 +23,12 @@ LIVE_ALLOC_V6 = {'Growth': {'spx': .4, 'r2k': .4, 'gold': .2}, 'Inflation': {'sp
                  'Slowdown': {'ty': 1.0}}            # rule before 20 Dec 2026, for comparison
 GROWTH_NO_R2K_V6 = {'spx': .8, 'gold': .2}
 ALLOC_3 = {r: dict(zip(ASSETS, w)) for r, w in BASE_ALLOC.items()}   # previous 3-asset rule, for comparison
+# S&P 500 dividend yield by year (%), for the total-return benchmark before SPY (Jan 1993)
+SPX_DIV_YIELD = {1986: 3.5, 1987: 3.0, 1988: 3.6, 1989: 3.4, 1990: 3.6, 1991: 3.2, 1992: 2.9, 1993: 2.8, 1994: 2.8,
+                 1995: 2.6, 1996: 2.2, 1997: 1.8, 1998: 1.5, 1999: 1.2, 2000: 1.2, 2001: 1.3, 2002: 1.6, 2003: 1.7,
+                 2004: 1.7, 2005: 1.8, 2006: 1.8, 2007: 1.9, 2008: 2.5, 2009: 2.3, 2010: 1.9, 2011: 2.1, 2012: 2.2,
+                 2013: 2.0, 2014: 1.9, 2015: 2.1, 2016: 2.1, 2017: 1.9, 2018: 2.0, 2019: 1.9, 2020: 1.7, 2021: 1.3,
+                 2022: 1.6, 2023: 1.5, 2024: 1.3, 2025: 1.2, 2026: 1.2}
 LEVERAGE = 2.1                  # levered view: cash + 2.1 x (strategy - cash), matches S&P vol since 1987
 PROB_COLS = ['hy_gap', 'slope_gap', 'slope_chg13', 'y1_chg26', 'sahm']   # best set from the Mahalanobis study
 SAHM_LAG_DAYS = 40                                                      # Sahm/UNRATE released ~5 weeks after month start
@@ -194,6 +200,30 @@ def live(d, base, alloc=LIVE_ALLOC, ma_confirm=5, no_r2k=None):
             res[f'{a}_{f}'] = extra[a][f]
     res['up_wti'] = X['wti'].astype(bool)
     return res
+
+
+def spx_tr(d, spy_ret=None):
+    """Daily S&P 500 total return for benchmarks: SPY adjusted close (dividends in) where available, else the
+    futures price return plus that year's dividend yield. (Futures price + T-bill overstated it by about T-bill minus
+    dividend yield, ~3 points a year in 2026.)"""
+    y = d.date.dt.year.map(SPX_DIV_YIELD).ffill().bfill().values / 100 / 261
+    proxy = pd.Series(d.r_spx.values + y, index=d.index)
+    if spy_ret is None:
+        return proxy
+    return spy_ret.where(spy_ret.notna(), proxy)
+
+
+def spy_returns(d, path):
+    """SPY adjusted-close daily returns on d's dates, from data/compass.csv (NaN where missing)."""
+    try:
+        s = pd.read_csv(path, usecols=['date', 'SPY'], parse_dates=['date']).set_index('date').SPY.dropna()
+    except (OSError, ValueError):
+        return None
+    px = s.reindex(s.index.union(d.date)).ffill(limit=5).reindex(d.date.values)
+    r = px.pct_change(fill_method=None)
+    r[px.index < s.index.min() + pd.Timedelta(days=1)] = np.nan
+    r.index = d.index
+    return r
 
 
 def lever(ret, cash, x=LEVERAGE):

@@ -76,8 +76,7 @@ def inputs(d, fred, path=None, source=None):
             R[k] = R[k] + y / 100 / 261
     proxy = pd.Series(bond_tr(dates, d.dgs10.ffill(), 8), index=dates.index)
     R['IEF'] = R['IEF'].where(R['IEF'].notna(), proxy) if 'IEF' in R else proxy
-    spy = (d.r_spx + d.r_cash) if 'SPY' not in R else R['SPY'].where(R['SPY'].notna(), d.r_spx + d.r_cash)
-    R['SPY'] = spy
+    R['SPY'] = M.spx_tr(d, R['SPY'] if 'SPY' in R else None)
     R['cash'] = d.r_cash
     be_s = fred['T5YIE']
     be = be_s.reindex(be_s.index.union(dates)).ffill(limit=5).reindex(dates.values)

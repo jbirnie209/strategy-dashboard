@@ -166,7 +166,7 @@ def stamp(key):
     path.write_text(json.dumps(cur, indent=1) + '\n')
 
 
-def fetch_yahoo_adj(sym, start='1998-07-01'):
+def fetch_yahoo_adj(sym, start='1993-01-01'):
     """Full-history daily adjusted closes (splits and dividends) from Yahoo, completed sessions only."""
     p1 = int(pd.Timestamp(start, tz='UTC').timestamp())
     p2 = int(dt.datetime.now(dt.timezone.utc).timestamp())

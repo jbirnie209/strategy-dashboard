@@ -37,8 +37,9 @@ def main():
 
     m = (res.date >= START).values
     r, c, dates = res.ret[m].values, res.cash[m].values, res.date[m].reset_index(drop=True)
-    b6040 = (0.6 * d.r_spx + 0.4 * d.r_ty_tr)[m].values
-    bspx = d.r_spx[m].values + c                 # futures return + cash = S&P total return proxy
+    spx_tr = M.spx_tr(d, M.spy_returns(d, DATA / 'compass.csv'))   # S&P 500 total return (SPY adjusted)
+    b6040 = (0.6 * spx_tr + 0.4 * d.r_ty_tr)[m].values
+    bspx = spx_tr[m].values
     lev = M.lever(r, c)
     rec = prev.ret[m].values
     rets = {'strat': r, 'lev': lev, 'rec': rec, 'b6040': b6040, 'spx': bspx}
