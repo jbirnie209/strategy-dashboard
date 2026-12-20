@@ -388,7 +388,7 @@ def update_daily(fred):
         cur = daily.loc[tail, col].values
         daily.loc[tail, col] = np.where(np.isfinite(v), v, cur)
         daily[col] = daily[col].where(daily.date <= last, daily[col].ffill())
-    daily.to_csv(path, index=False, float_format='%.6g', date_format='%Y-%m-%d')
+    daily.to_csv(path, index=False, float_format='%.8g', date_format='%Y-%m-%d')
     print(f'daily.csv: {int(new.sum())} new rows, last {daily.date.max().date()}')
 
 
