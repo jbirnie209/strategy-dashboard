@@ -73,16 +73,17 @@ def main():
         'dd': rnd((eq['strat'] / np.maximum.accumulate(eq['strat']) - 1)[k], 4),
         'lev': rnd(eq['lev'][k], 5), 'rec': rnd(eq['rec'][k], 5),
         'dd_lev': rnd((eq['lev'] / np.maximum.accumulate(eq['lev']) - 1)[k], 4),
-        'e_spx': rnd(full.e_spx.values[k], 3), 'e_r2k': rnd(full.e_r2k.values[k], 3),
+        'e_spx': rnd(full.e_spx.values[k], 3), 'e_r2k': rnd(full.e_r2k.values[k], 3), 'e_ndx': rnd(full.e_ndx.values[k], 3),
         'vol10': rnd(full.spx_vol10.values[k], 4), 'vol_trig': rnd(M.VOL_SPIKE[2] * full.spx_vol252.values[k], 4),
         'r2k_vol10': rnd(full.r2k_vol10.values[k], 4), 'r2k_vol_trig': rnd(M.VOL_SPIKE[2] * full.r2k_vol252.values[k], 4),
+        'ndx_vol10': rnd(full.ndx_vol10.values[k], 4), 'ndx_vol_trig': rnd(M.VOL_SPIKE[2] * full.ndx_vol252.values[k], 4),
         'rv_lev': rnd(pd.Series(lev).rolling(63).std().values[k] * np.sqrt(261), 4),
         'regime': [int(x) for x in reg_code[k]],
         'hy': rnd(dd.hy[k], 3), 'hy_med': rnd(full.hy_thr[k], 3),
         'slope': rnd(dd.slope[k], 3), 'sl_med': rnd(full.sl_thr[k], 3),
         'z_hy': rnd(z_hy[m][k], 3), 'z_sl': rnd(z_sl[m][k], 3),
     }
-    assets = [('spx', 'S&P 500', d.spx, 200), ('r2k', 'Russell 2000', d.r2k, 200),
+    assets = [('spx', 'S&P 500', d.spx, 200), ('r2k', 'Russell 2000', d.r2k, 200), ('ndx', 'Nasdaq 100', d.ndx, 200),
               ('ty', '10Y Treasury TR', d.ty_tr_idx * 100, 200), ('gold', 'Gold', d.gold, 200),
               ('wti', 'WTI crude', d.wti, 200)]
     asset_meta = []
@@ -90,7 +91,7 @@ def main():
         mv = ma(px, n)
         series[key] = rnd(px[m].values[k], 5)
         series[key + '_ma'] = rnd(mv[m].values[k], 5)
-        if key in ('spx', 'r2k'):                    # shorter trends used for equity exposure
+        if key in M.EQ_LEGS:                         # shorter trends used for equity exposure
             for n2 in M.SPX_MAS[:-1]:
                 series[f'{key}_ma{n2}'] = rnd(ma(px, n2)[m].values[k], 5)
         p_last, ma_last = float(px.iloc[-1]), float(mv.iloc[-1])
@@ -98,7 +99,7 @@ def main():
                 'dist': round(p_last / ma_last - 1, 4), 'above': bool(p_last > ma_last), 'in_rules': n == 200}
         meta['asof'] = min(last, fred['DGS10'].index.max()).strftime('%Y-%m-%d') if key == 'ty' else last.strftime('%Y-%m-%d')
         if key in M.LIVE_ASSETS:
-            meta['confirmed_up'] = bool(res[f'{key}_up200' if key in ('spx', 'r2k') else 'up_' + key].iloc[-1])
+            meta['confirmed_up'] = bool(res[f'{key}_up200' if key in M.EQ_LEGS else 'up_' + key].iloc[-1])
         asset_meta.append(meta)
 
     # ---- weekly: probabilities and macro indicators
@@ -128,7 +129,7 @@ def main():
               for y in np.unique(yr)]
     held = np.concatenate([full.regime.values[:1], full.regime.values[:-1]])
     # each asset as the strategy holds it: futures price returns, 10Y total return minus cash
-    leg = {'spx': dd.r_spx, 'r2k': dd.r_r2k.where(dd.r2k.notna()), 'ty': dd.r_ty_tr - dd.r_cash,
+    leg = {'spx': dd.r_spx, 'r2k': dd.r_r2k.where(dd.r2k.notna()), 'ndx': dd.r_ndx.where(dd.ndx.notna()), 'ty': dd.r_ty_tr - dd.r_cash,
            'gold': dd.r_gold, 'wti': dd.r_wti.where(dd.wti.notna())}
     ann = lambda x: round(float(np.prod(1 + x) ** (261 / len(x)) - 1), 4) if len(x) else None
     # strategy return split by source: held weight x leg return, plus T-bill on the unfunded part (adds up exactly)
@@ -181,7 +182,7 @@ def main():
         'risk': {'eq': {a: {'trend': {str(n): bool(L[f'{a}_up{n}']) for n in M.SPX_MAS}, 'e': round(float(L['e_' + a]), 3),
                             'vol10': round(float(L[a + '_vol10']), 4), 'vol252': round(float(L[a + '_vol252']), 4),
                             'trigger': round(float(M.VOL_SPIKE[2] * L[a + '_vol252']), 4), 'spike': bool(L[a + '_spike'])}
-                        for a in ('spx', 'r2k')},
+                        for a in M.EQ_LEGS},
                  'leverage': M.LEVERAGE, 'target_vol': round(float(stats['Max']['spx']['vol']), 4),
                  'rv_lev': round(float(np.std(lev[-63:]) * np.sqrt(261)), 4)},
     }

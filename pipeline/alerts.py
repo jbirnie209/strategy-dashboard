@@ -8,8 +8,8 @@ a change in target allocation, an equity volatility spike starting or ending.
 import json, sys
 
 URL = 'https://jbirnie209.github.io/strategy-dashboard/'
-NAMES = ['S&P', 'Russell', '10Y', 'Gold', 'WTI', 'Cash']
-EQ = {'spx': 'S&P 500', 'r2k': 'Russell 2000'}
+NAMES = ['S&P', 'Russell', 'Nasdaq', '10Y', 'Gold', 'WTI', 'Cash']
+EQ = {'spx': 'S&P 500', 'r2k': 'Russell 2000', 'ndx': 'Nasdaq 100'}
 
 
 def mix(w):
@@ -40,7 +40,8 @@ def main(prev_path, new_path, out_path):
     elif po and not pn and new['regime'] == old['regime'] and not new.get('pending'):
         title = title or f"{po['regime']} signal faded"
         items.append(f"The {po['regime']} signal faded before confirming; regime stays {new['regime']}.")
-    if any(abs(a - b) > 0.005 for a, b in zip(new['target'], old.get('target', []))) or len(new['target']) != len(old.get('target', [])):
+    # (a different length means the asset list itself changed, e.g. the Nasdaq added 20 Dec 2026: not an allocation change)
+    if len(new['target']) == len(old.get('target', [])) and any(abs(a - b) > 0.005 for a, b in zip(new['target'], old['target'])):
         title = title or 'Allocation change'
         items.append(f"**Target allocation:** {mix(new['target'])} (was {mix(old['target'])}). "
                      f"Trades at the next close.")

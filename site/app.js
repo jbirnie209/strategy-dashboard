@@ -8,16 +8,17 @@ function readColors() {
   card: css("--card"), neg: css("--neg"), grid: css("--grid"), band: parseFloat(css("--band")) || 0.2,
   probfill: parseFloat(css("--probfill")) || 0.5,
   reg: [css("--growth"), css("--inflation"), css("--slowdown")],
-  assets: [css("--a-spx"), css("--a-r2k"), css("--a-ty"), css("--a-gold"), css("--a-wti"), css("--a-cash")]
+  assets: [css("--a-spx"), css("--a-r2k"), css("--a-ndx"), css("--a-ty"), css("--a-gold"), css("--a-wti"), css("--a-cash")]
   });
   Chart.defaults.color = C.muted;
   Chart.defaults.borderColor = C.border;
 }
 readColors();
-const ASSET_KEYS = ["spx", "r2k", "ty", "gold", "wti", null];
-const ASSET_NAMES = ["S&P 500", "Russell 2000", "10Y Treasury", "Gold", "WTI crude", "Cash"];
-const SHORT = ["S&P", "Russell", "10Y", "Gold", "WTI", "Cash"];
-const EQ = { spx: "S&P", r2k: "Russell" };
+const ASSET_KEYS = ["spx", "r2k", "ndx", "ty", "gold", "wti", null];
+const ASSET_NAMES = ["S&P 500", "Russell 2000", "Nasdaq 100", "10Y Treasury", "Gold", "WTI crude", "Cash"];
+const SHORT = ["S&P", "Russell", "Nasdaq", "10Y", "Gold", "WTI", "Cash"];
+const N_LEGS = ASSET_KEYS.length - 1;
+const EQ = { spx: "S&P", r2k: "Russell", ndx: "Nasdaq" };
 const mix = (w, f = pct) => w.map((x, i) => x > 0 ? `${SHORT[i]} ${f(x, 0)}` : null).filter(Boolean).join(" · ");
 const PERF_RANGES = ["1M", "3M", "YTD", "1Y", "3Y", "5Y", "10Y", "Max"];
 const IND_RANGES = ["1M", "3M", "1Y", "3Y", "5Y", "10Y", "Max"];
@@ -178,7 +179,7 @@ function renderPulse() {
       el("span", { class: "muted xs" }, note),
       el("span", { class: "num" }, pct(w, 0))));
   });
-  const L = p.risk.leverage, g = p.target.slice(0, 5).map(w => w * L);
+  const L = p.risk.leverage, g = p.target.slice(0, N_LEGS).map(w => w * L);
   rows.append(el("div", { class: "muted xs" }, g.some(x => x > 0)
     ? `At ${L}x: ${mix(g)} of capital, funded at the T-bill rate`
     : `At ${L}x: nothing to lever while the allocation is all cash`));
@@ -273,7 +274,7 @@ function renderTables() {
   row("60/40", r => r.ann_6040);
   const head = txt => rt.append(el("tr", { class: "sep" }, el("td", { colspan: "4", class: "tblHead" }, txt)));
   head("Buy and hold, while each regime held");
-  ASSET_KEYS.slice(0, 5).forEach((k, i) => row(ASSET_NAMES[i], r => r.assets[k]));
+  ASSET_KEYS.slice(0, N_LEGS).forEach((k, i) => row(ASSET_NAMES[i], r => r.assets[k]));
   head("Contribution to the strategy (1x, % a year)");
   ASSET_KEYS.forEach((k, i) => row(ASSET_NAMES[i], r => r.contrib[k ?? "cash"]));
   row("Total", r => Object.values(r.contrib).reduce((x, y) => x + y, 0), "total");
@@ -290,12 +291,12 @@ function renderRisk() {
             tile(`${EQ[a]} 10d vol`, pct(e.vol10), e.spike ? `spike: above ${pct(e.trigger)} trigger` : `no spike · trigger ${pct(e.trigger)}`)];
   };
   $("riskTiles").replaceChildren(
-    ...eqTile("spx"), ...eqTile("r2k"),
+    ...eqTile("spx"), ...eqTile("r2k"), ...eqTile("ndx"),
     tile("Leverage", `${rk.leverage}x`, `targets S&P vol ${pct(rk.target_vol)}`),
     tile(`Vol at ${rk.leverage}x`, pct(st.lev.vol), `since 1987 · last 3M ${pct(rk.rv_lev)}`)
   );
   $("levX").textContent = rk.leverage;
-  const e = rk.eq[state.eq], pre = state.eq === "spx" ? "" : "r2k_";
+  const e = rk.eq[state.eq], pre = state.eq === "spx" ? "" : state.eq + "_";
   $("volTitle").textContent = `${EQ[state.eq]} 10-day volatility vs spike trigger`;
   $("volNow").textContent = `${pct(e.vol10)} vs ${pct(e.trigger)}`;
   $("rvNow").textContent = `3M ${pct(rk.rv_lev)} vs ${pct(rk.target_vol)}`;
@@ -307,7 +308,8 @@ function renderRisk() {
   ] }, options: baseOpts({ bands: false, ymin: 0, yfmt: v => pct(+v, 0) }) });
   draw("expChart", { type: "line", data: { datasets: [
     line("S&P exposure", pts(t, cut(S.e_spx)), C.assets[0], { stepped: true, borderWidth: 1.6 }),
-    line("Russell exposure", pts(t, cut(S.e_r2k)), C.assets[1], { stepped: true, borderWidth: 1.6, borderDash: [4, 2] })
+    line("Russell exposure", pts(t, cut(S.e_r2k)), C.assets[1], { stepped: true, borderWidth: 1.6, borderDash: [4, 2] }),
+    line("Nasdaq exposure", pts(t, cut(S.e_ndx)), C.assets[2], { stepped: true, borderWidth: 1.6, borderDash: [1, 2] })
   ] }, options: baseOpts({ bands: false, ymin: 0, ymax: 1, yfmt: v => pct(+v, 0) }) });
   const tv = t.length ? [{ x: t[0], y: rk.target_vol }, { x: t[t.length - 1], y: rk.target_vol }] : [];
   draw("rvChart", { type: "line", data: { datasets: [
@@ -393,7 +395,7 @@ function renderAssets() {
     row.addEventListener("click", () => { state.openAsset = state.openAsset === a.key ? null : a.key; renderAssets(); });
     list.append(row);
     if (state.openAsset === a.key) {
-      const leg = ["spx", "r2k"].includes(a.key) ? el("div", { class: "legend xs muted" },
+      const leg = ["spx", "r2k", "ndx"].includes(a.key) ? el("div", { class: "legend xs muted" },
         el("span", {}, el("i", { class: "sw", style: `background:${C.text}` }), a.name),
         el("span", {}, el("i", { class: "sw", style: `background:${C.reg[1]}` }), "50d MA"),
         el("span", {}, el("i", { class: "sw", style: `background:${C.assets[0]}` }), "100d MA"),
@@ -463,7 +465,7 @@ async function load() {
   pills("perfPills", PERF_RANGES, "perf", renderPerf);
   pills("indPills", IND_RANGES, "ind", renderIndicators);
   pills("riskPills", IND_RANGES, "risk", renderRisk);
-  pills("eqPills", ["S&P", "Russell"], "eqName", () => { state.eq = state.eqName === "S&P" ? "spx" : "r2k"; renderRisk(); });
+  pills("eqPills", ["S&P", "Russell", "Nasdaq"], "eqName", () => { state.eq = { "S&P": "spx", Russell: "r2k", Nasdaq: "ndx" }[state.eqName]; renderRisk(); });
   pills("levPills", ["1x", `${D.pulse.risk.leverage}x`], "lev", renderPerf);
   pills("assetPills", IND_RANGES, "asset", renderAssets);
   if (!$("macroPills").querySelector("button")) renderMacroPills();

@@ -6,9 +6,9 @@ import numpy as np, pandas as pd
 from pandas.tseries.holiday import USFederalHolidayCalendar
 import model as M
 
-NAMES = {'spx': 'S&P', 'r2k': 'Russell', 'ty': '10Y', 'gold': 'Gold', 'wti': 'WTI', 'cash': 'Cash'}
+NAMES = {'spx': 'S&P', 'r2k': 'Russell', 'ndx': 'Nasdaq', 'ty': '10Y', 'gold': 'Gold', 'wti': 'WTI', 'cash': 'Cash'}
 # contract multipliers for the sizing helper (price x multiplier = notional per contract)
-CONTRACTS = {'spx': ('MES', 5), 'r2k': ('M2K', 5), 'gold': ('MGC', 10), 'wti': ('MCL', 100), 'ty': ('ZN', 1000)}
+CONTRACTS = {'spx': ('MES', 5), 'r2k': ('M2K', 5), 'ndx': ('MNQ', 2), 'gold': ('MGC', 10), 'wti': ('MCL', 100), 'ty': ('ZN', 1000)}
 
 
 def zn_price(y10_pct):
@@ -33,7 +33,7 @@ def build(d, res, fred, asof, prov=None):
     # so the newest value we can expect is from the bond-market business day before the last trading day
     bday = pd.offsets.CustomBusinessDay(calendar=USFederalHolidayCalendar())
     prev_day = res.date.iloc[-1] - bday
-    stale = [NAMES[a] for a in ('spx', 'r2k', 'gold', 'wti') if d[a].iloc[-1] == d[a].iloc[-2]]
+    stale = [NAMES[a] for a in ('spx', 'r2k', 'ndx', 'gold', 'wti') if d[a].iloc[-1] == d[a].iloc[-2]]
     for nm, sid in (('HY spread', 'BAMLH0A0HYM2'), ('10Y yield', 'DGS10'), ('T-bill', 'DTB3')):
         if sid in fred and fred[sid].index.max() < prev_day:
             stale.append(f"{nm} (FRED to {fred[sid].index.max():%d %b})")
@@ -60,7 +60,7 @@ def build(d, res, fred, asof, prov=None):
                            if pend else ''})
 
     # 4 and 5. trend flags: confirmed today, and crossed but not yet confirmed
-    legs = [(a, n_, f'{a}_up{n_}', d[a]) for a in ('spx', 'r2k') for n_ in M.SPX_MAS]
+    legs = [(a, n_, f'{a}_up{n_}', d[a]) for a in M.EQ_LEGS for n_ in M.SPX_MAS]
     legs += [('gold', 200, 'up_gold', d.gold), ('wti', 200, 'up_wti', d.wti), ('ty', 200, 'up_ty', d.ty_tr_idx)]
     flipped, pending = [], []
     for a, n_, col, px in legs:
@@ -84,7 +84,7 @@ def build(d, res, fred, asof, prov=None):
 
     # 6. volatility switch (S&P and Russell each have their own)
     spikes, changed = [], False
-    for a in ('spx', 'r2k'):
+    for a in M.EQ_LEGS:
         r = L[a + '_vol10'] / L[a + '_vol252']
         ch = bool(L[a + '_spike']) != bool(P[a + '_spike'])
         changed |= ch
@@ -92,10 +92,10 @@ def build(d, res, fred, asof, prov=None):
             spikes.append(f"{NAMES[a]} 10d/1y vol {r:.1f}x"
                           + (' (switched on today)' if ch and L[a + '_spike'] else ' (switched off today)' if ch else '')
                           + (', exposure halved' if L[a + '_spike'] else ''))
-    any_spike = bool(L.spx_spike or L.r2k_spike)
+    any_spike = any(bool(L[a + '_spike']) for a in M.EQ_LEGS)
     rows.append({'check': 'Volatility switch (10d vol > 2× 1y)', 'yes': any_spike or changed, 'attention': any_spike or changed,
                  'detail': '; '.join(spikes) if spikes else
-                           f"S&P {L.spx_vol10 / L.spx_vol252:.1f}x, Russell {L.r2k_vol10 / L.r2k_vol252:.1f}x"})
+                           ', '.join(f"{NAMES[a]} {L[a + '_vol10'] / L[a + '_vol252']:.1f}x" for a in M.EQ_LEGS)})
 
     # 7. target weights changed (shown at the levered size, % of NAV)
     keys = M.LIVE_ASSETS + ['cash']

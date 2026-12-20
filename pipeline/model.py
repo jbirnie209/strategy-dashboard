@@ -12,10 +12,16 @@ BASE_ALLOC = {'Growth': (0.8, 0.0, 0.2), 'Inflation': (0.6, 0.0, 0.4), 'Slowdown
 REC = dict(ma_len=200, ma_confirm=5, regime_confirm=5, trend_out='10y')
 SPX_MAS = (50, 100, 200)        # live rule 'A + B': S&P exposure = share of these confirmed trends ...
 VOL_SPIKE = (10, 252, 2.0)      # ... halved when 10d realised vol > 2 x 1y realised vol (same day)
-LIVE_ASSETS = ['spx', 'r2k', 'ty', 'gold', 'wti']
-LIVE_ALLOC = {'Growth': {'spx': .4, 'r2k': .4, 'gold': .2}, 'Inflation': {'spx': .6, 'gold': .2, 'wti': .2},
+LIVE_ASSETS = ['spx', 'r2k', 'ndx', 'ty', 'gold', 'wti']
+EQ_LEGS = ('spx', 'r2k', 'ndx')  # equity legs sized by 'A + B' on their own prices
+# Nasdaq 100 = 20% of the equity sleeve in Growth and Inflation, pro rata (adopted 20 Dec 2026)
+LIVE_ALLOC = {'Growth': {'spx': .32, 'r2k': .32, 'ndx': .16, 'gold': .2},
+              'Inflation': {'spx': .48, 'ndx': .12, 'gold': .2, 'wti': .2},
               'Slowdown': {'ty': 1.0}}
-GROWTH_NO_R2K = {'spx': .8, 'gold': .2}          # Growth before the Russell has a year of history (Sep 2002)
+GROWTH_NO_R2K = {'spx': .64, 'ndx': .16, 'gold': .2}   # Growth before the Russell has a year of history (Sep 2002)
+LIVE_ALLOC_V6 = {'Growth': {'spx': .4, 'r2k': .4, 'gold': .2}, 'Inflation': {'spx': .6, 'gold': .2, 'wti': .2},
+                 'Slowdown': {'ty': 1.0}}            # rule before 20 Dec 2026, for comparison
+GROWTH_NO_R2K_V6 = {'spx': .8, 'gold': .2}
 ALLOC_3 = {r: dict(zip(ASSETS, w)) for r, w in BASE_ALLOC.items()}   # previous 3-asset rule, for comparison
 LEVERAGE = 2.1                  # levered view: cash + 2.1 x (strategy - cash), matches S&P vol since 1987
 PROB_COLS = ['hy_gap', 'slope_gap', 'slope_chg13', 'y1_chg26', 'sahm']   # best set from the Mahalanobis study
@@ -29,7 +35,7 @@ def prepare(daily):
     out['dgs10'] = out['dgs10'].ffill()
     gap = out['date'].diff().dt.days.fillna(1).values
     out['r_cash'] = np.r_[0, out['tbill'].values[:-1] / 100 * gap[1:] / 365]   # prior day's T-bill rate
-    for a in ['spx', 'gold', 'r2k', 'wti']:
+    for a in ['spx', 'gold', 'r2k', 'wti', 'ndx']:
         if a in out:
             out[a] = out[a].ffill()
             out['r_' + a] = out[a].pct_change(fill_method=None).fillna(0)
@@ -148,13 +154,14 @@ def ab_exposure(price, ret, ma_confirm=5):
     return sum(fl.values()) / len(SPX_MAS) * np.where(spike, 0.5, 1), fl, v_s, v_l, spike
 
 
-def live(d, base, alloc=LIVE_ALLOC, ma_confirm=5):
+def live(d, base, alloc=LIVE_ALLOC, ma_confirm=5, no_r2k=None):
     """Live rule on the regimes of `base` (a run() result). S&P and Russell sized by ab_exposure; gold, WTI and
     10Y keep the 200d confirmed flag. Removed weight parks in the 10Y if its flag is on, else cash.
     Same maths as the asset study's multi.run."""
     A = LIVE_ASSETS
     X, extra = {}, {}
-    for a in ('spx', 'r2k'):
+    no_r2k = no_r2k or (GROWTH_NO_R2K if 'ndx' in alloc['Growth'] else GROWTH_NO_R2K_V6)
+    for a in EQ_LEGS:
         e, fl, v_s, v_l, spike = ab_exposure(d[a], d['r_' + a], ma_confirm)
         X[a] = e
         extra[a] = dict(fl=fl, vol10=v_s, vol252=v_l, spike=spike)
@@ -162,7 +169,7 @@ def live(d, base, alloc=LIVE_ALLOC, ma_confirm=5):
     X['gold'] = base['up_gold'].values.astype(float)
     X['wti'] = trend_flags(d['wti'], 200, ma_confirm).astype(float)
     has_r2k = (d['r2k'].notna().cumsum() > VOL_SPIKE[1]).values
-    T = np.array([[(GROWTH_NO_R2K if (r == 'Growth' and not h and 'r2k' in alloc[r]) else alloc[r]).get(a, 0) for a in A]
+    T = np.array([[(no_r2k if (r == 'Growth' and not h and 'r2k' in alloc[r]) else alloc[r]).get(a, 0) for a in A]
                   for r, h in zip(base['regime'], has_r2k)])
     Xm = np.c_[[X[a] for a in A]].T
     W = T * Xm
@@ -180,7 +187,7 @@ def live(d, base, alloc=LIVE_ALLOC, ma_confirm=5):
         res['w_' + a] = Wl[:, i]
         res['e_' + a] = Xm[:, i]
     res['tw_cash'] = 1 - W.sum(1)
-    for a in ('spx', 'r2k'):
+    for a in EQ_LEGS:
         for n in SPX_MAS:
             res[f'{a}_up{n}'] = extra[a]['fl'][n].astype(bool)
         for f in ('vol10', 'vol252', 'spike'):

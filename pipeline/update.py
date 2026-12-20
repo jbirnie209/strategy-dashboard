@@ -23,6 +23,7 @@ PRICES = {'spx': ('ES=F', lambda x: x),            # S&P 500 e-mini front month
           'chf': ('CHF=X', lambda x: 1 / x),       # USD per CHF
           'aud': ('AUD=X', lambda x: x),           # AUD per USD
           'r2k': ('RTY=F', lambda x: x),           # Russell 2000 e-mini front month
+          'ndx': ('NQ=F', lambda x: x),            # Nasdaq 100 e-mini front month
           'wti': ('CL=F', lambda x: x.where(x > 0))}   # WTI crude front month (drop non-positive prints)
 from pandas.tseries.holiday import (AbstractHolidayCalendar, GoodFriday, Holiday, USLaborDay, USMartinLutherKingJr,
                                     USMemorialDay, USPresidentsDay, USThanksgivingDay, nearest_workday)
@@ -42,10 +43,10 @@ FFILL_LIMIT = 5
 RELINK_ROWS = 5            # re-pull the last few price rows each run (late or partial bars)
 HISTORY_TOL = 0.001          # saved prices on or before the relink anchor may not move more than 0.1%
 LEVEL_TOL = 0.0025           # futures columns must match Yahoo's own close within 0.25%
-LEVEL_COLS = ['spx', 'r2k', 'gold', 'wti']
-MOVE_LIMITS = {'spx': 0.06, 'r2k': 0.06, 'gold': 0.06, 'wti': 0.12}   # one-day moves flagged for review
+LEVEL_COLS = ['spx', 'r2k', 'ndx', 'gold', 'wti']
+MOVE_LIMITS = {'spx': 0.06, 'r2k': 0.06, 'ndx': 0.07, 'gold': 0.06, 'wti': 0.12}   # one-day moves flagged for review
 REVISE_TOL = 0.005           # a saved close may later be revised (settlement) by up to 0.5%; bigger revisions are refused
-TICKS = {'spx': 0.25, 'r2k': 0.10}   # ES and RTY trade in these ticks; a close off the tick is an index settlement value
+TICKS = {'spx': 0.25, 'r2k': 0.10, 'ndx': 0.25}   # ES, RTY and NQ trade in these ticks; a close off the tick is an index settlement value
 
 
 def fetch_fred(sid, start):
