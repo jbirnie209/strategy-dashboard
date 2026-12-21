@@ -122,6 +122,79 @@ function draw(id, config) {
 }
 const line = (label, data, color, extra = {}) => ({ label, data, borderColor: color, backgroundColor: color, fill: false, ...extra });
 
+// ---------- regime map (grid in the regime card, history cloud card) ----------
+const allocTxt = w => ASSET_KEYS.map((k, i) => k && w[k] ? `${SHORT[i]} ${Math.round(w[k] * 100)}` : null).filter(Boolean).join(" · ");
+function renderRegGrid(p, ri) {
+  const cell = (r, style, extra) => {
+    const on = r === ri;
+    return el("div", { class: "qc" + (on ? " on" : ""), style: style + (on ? `;border-color:${C.reg[r]}` : "") },
+      el("b", { style: `color:${C.reg[r]}` }, REGS[r]),
+      el("span", { class: "muted" }, allocTxt(p.alloc[REGS[r]])),
+      ...[on ? el("span", { class: "here", style: `color:${C.reg[r]}` }, `● Now · since ${fmtDate(p.since).replace(/ \d{4}$/, "")}`) : null,
+        extra ? el("span", { class: "muted xxs" }, extra) : null].filter(Boolean));
+  };
+  $("regGrid").replaceChildren(
+    el("div", {}), el("div", { class: "qh" }, "HY below median (tight)"), el("div", { class: "qh" }, "HY above median (wide)"),
+    el("div", { class: "qh", style: "grid-row:2" }, "Slope above median"), cell(2, "grid-row:2;grid-column:2"),
+    cell(0, "grid-row:2/4;grid-column:3", "Any slope"),
+    el("div", { class: "qh", style: "grid-row:3" }, "Slope below median"), cell(1, "grid-row:3;grid-column:2"));
+}
+const SVGNS = "http://www.w3.org/2000/svg";
+const sv = (tag, a, txt) => { const e = document.createElementNS(SVGNS, tag); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; return e; };
+function renderMap() {
+  const svg = $("mapSvg");
+  if (!svg || !D || svg.closest("[hidden]")) return;
+  const W = Math.max(300, svg.clientWidth || 600), H = Math.round(Math.min(W * .72, 520));
+  const s = D.series, p = D.pulse, ri = REGS.indexOf(p.regime);
+  const xr = [-2.5, 6.5], yr = [-3, 3], pad = { l: 30, r: 10, t: 8, b: 34 };
+  const X = v => pad.l + (v - xr[0]) / (xr[1] - xr[0]) * (W - pad.l - pad.r);
+  const Y = v => pad.t + (yr[1] - v) / (yr[1] - yr[0]) * (H - pad.t - pad.b);
+  const L = X(xr[0]), R = X(xr[1]), T = Y(yr[1]), B = Y(yr[0]), x0 = X(0), y0 = Y(0);
+  const regVar = ["var(--growth)", "var(--inflation)", "var(--slowdown)"];
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.replaceChildren();
+  const zone = (x, y, w, h, r) => svg.append(sv("rect", { x, y, width: w, height: h, fill: regVar[r], "fill-opacity": .12 }));
+  zone(x0, T, R - x0, B - T, 0); zone(L, T, x0 - L, y0 - T, 2); zone(L, y0, x0 - L, B - y0, 1);
+  for (const v of [-2, -1, 1, 2, 3, 4, 5, 6]) {
+    svg.append(sv("line", { x1: X(v), x2: X(v), y1: T, y2: B, stroke: "var(--grid)" }));
+    svg.append(sv("text", { x: X(v), y: B + 14, "text-anchor": "middle", fill: "var(--faint)", "font-size": 10 }, (v > 0 ? "+" : "") + v));
+  }
+  for (const v of [-2, -1, 1, 2]) {
+    svg.append(sv("line", { x1: L, x2: R, y1: Y(v), y2: Y(v), stroke: "var(--grid)" }));
+    svg.append(sv("text", { x: L - 5, y: Y(v) + 3, "text-anchor": "end", fill: "var(--faint)", "font-size": 10 }, (v > 0 ? "+" : "") + v));
+  }
+  svg.append(sv("line", { x1: x0, x2: x0, y1: T, y2: B, stroke: "var(--muted)", "stroke-width": 1.2 }));
+  svg.append(sv("line", { x1: L, x2: x0, y1: y0, y2: y0, stroke: "var(--muted)", "stroke-width": 1.2, "stroke-dasharray": "4 3" }));
+  for (const r of [1, 2]) svg.append(sv("ellipse", { cx: x0, cy: y0, rx: (X(1) - x0) * r, ry: (y0 - Y(1)) * r, fill: "none", stroke: "var(--muted)", "stroke-opacity": .35, "stroke-dasharray": "2 3" }));
+  // one point a week (the series is weekly before the last two years, daily after)
+  let last = 0;
+  const g = sv("g", {});
+  s.t.forEach((t, k) => {
+    const zx = s.z_hy[k], zy = s.z_sl[k];
+    if (zx == null || zy == null) return;
+    const ms = Date.parse(t);
+    if (ms - last < 6.5 * 864e5) return;
+    last = ms;
+    g.append(sv("circle", { cx: X(Math.max(xr[0], Math.min(xr[1], zx))), cy: Y(Math.max(yr[0], Math.min(yr[1], zy))), r: 1.7, fill: regVar[s.regime[k]], "fill-opacity": .32 }));
+  });
+  svg.append(g);
+  const fs = 13;
+  svg.append(sv("text", { x: R - 8, y: T + fs + 4, "text-anchor": "end", fill: regVar[0], "font-size": fs, "font-weight": 700 }, "Growth"));
+  svg.append(sv("text", { x: L + 8, y: T + fs + 4, fill: regVar[2], "font-size": fs, "font-weight": 700 }, "Slowdown"));
+  svg.append(sv("text", { x: L + 8, y: B - 8, fill: regVar[1], "font-size": fs, "font-weight": 700 }, "Inflation"));
+  for (const [lab, x, y] of [["2008", 5.9, 1.75], ["2000–01", 4.5, -1.85]]) svg.append(sv("text", { x: X(x), y: Y(y), "text-anchor": "middle", fill: "var(--faint)", "font-size": 10 }, lab));
+  svg.append(sv("text", { x: (L + R) / 2, y: H - 4, "text-anchor": "middle", fill: "var(--muted)", "font-size": 11 }, "HY spread vs median (SDs)"));
+  svg.append(sv("text", { x: 0, y: 0, "text-anchor": "middle", fill: "var(--muted)", "font-size": 11, transform: `translate(10 ${(T + B) / 2}) rotate(-90)` }, "Slope vs median (SDs)"));
+  const cx = X(Math.max(xr[0], Math.min(xr[1], p.z_hy))), cy = Y(Math.max(yr[0], Math.min(yr[1], p.z_sl)));
+  svg.append(sv("circle", { cx, cy, r: 10, fill: "none", stroke: "var(--text)", "stroke-width": 2 }));
+  svg.append(sv("circle", { cx, cy, r: 5, fill: regVar[ri], stroke: "var(--bg)", "stroke-width": 1.5 }));
+  const right = cx < R - 170;
+  svg.append(sv("text", { x: cx + (right ? 14 : -14), y: cy + 16, "text-anchor": right ? "start" : "end", fill: "var(--text)", "font-size": 12, "font-weight": 600 }, `Now · ${signed(p.z_hy)} / ${signed(p.z_sl)} SD`));
+  const zIn = ri === 0 ? p.z_hy : ri === 2 ? p.z_sl : Math.min(-p.z_hy, -p.z_sl);
+  $("mapNote").textContent = `Today is ${Math.abs(zIn).toFixed(2)} SD inside ${p.regime} (${fmtDate(p.asof)}). Dots are coloured by the confirmed regime, so a few sit across a line while the 5-day rule catches up. Rings mark 1 and 2 SD; labels mark the widest spreads, in 2000–01 and 2008.`;
+}
+let mapRO;
+
 // ---------- pulse ----------
 function renderPulse() {
   const p = D.pulse;
@@ -140,6 +213,8 @@ function renderPulse() {
   $("hyCmp").textContent = `${p.hy > p.hy_med ? "above" : "below"} ${p.hy_med.toFixed(2)}% median${obs("hy")}`;
   $("slVal").textContent = p.slope.toFixed(2);
   $("slCmp").textContent = `${p.slope < p.sl_med ? "below" : "above"} ${p.sl_med.toFixed(2)} median${obs("slope")}`;
+
+  renderRegGrid(p, ri);
 
   const bar = $("probBar"), leg = $("probLegend");
   bar.replaceChildren(); leg.replaceChildren();
@@ -473,6 +548,8 @@ async function load() {
   renderTables();
   renderRisk();
   renderIndicators();
+  renderMap();
+  if (!mapRO) { mapRO = new ResizeObserver(() => renderMap()); mapRO.observe($("mapSvg")); }
   renderAssets();
   renderChecklist();
 }
@@ -537,7 +614,7 @@ window.redrawAll = () => {
   readColors();
   if (meta) meta.setAttribute("content", css("--bg"));
   if (!D) return;
-  renderPulse(); renderPerf(); renderTables(); renderRisk(); renderIndicators(); renderAssets(); renderChecklist();
+  renderPulse(); renderPerf(); renderTables(); renderRisk(); renderIndicators(); renderMap(); renderAssets(); renderChecklist();
 };
 const cBtn = el("button", { class: "themeBtn", type: "button" }, "Customise colours and layout");
 cBtn.addEventListener("click", () => window.openCustomise());

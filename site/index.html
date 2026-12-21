@@ -55,6 +55,7 @@
           <div class="tile"><div class="muted xs">HY spread</div><div class="num big" id="hyVal">—</div><div class="muted xxs" id="hyCmp"></div></div>
           <div class="tile"><div class="muted xs">10Y minus 1Y</div><div class="num big" id="slVal">—</div><div class="muted xxs" id="slCmp"></div></div>
         </div>
+        <div class="quadGrid regGrid" id="regGrid" data-block="Regime map" aria-label="The three regimes by HY spread and slope versus their medians, with what each holds"></div>
         <div class="stack" data-block="Probability bar">
           <div class="row"><span class="sub">Regime probability</span><span class="muted xxs" id="probDate">Mahalanobis, weekly</span></div>
           <div class="probBar" id="probBar"></div>
@@ -153,6 +154,13 @@
           <div class="row sub"><span id="macroTitle"></span><span class="num xs" id="macroNow"></span></div>
           <div class="chartBox"><canvas id="macroChart" aria-label="Selected macro indicator" role="img"></canvas></div>
         </div>
+      </section>
+
+      <section class="card wide" id="mapCard" data-card="Regime history map">
+        <div class="row"><span class="lbl">Regime map since 1987</span><span class="muted xs">weekly · in 10y SDs from the median</span></div>
+        <svg id="mapSvg" class="mapSvg" role="img" aria-label="Weekly HY spread and slope readings since 1987, coloured by regime, with today's position"></svg>
+        <div class="legend xs muted"><span><i class="sw" style="background:var(--growth)"></i>Growth</span><span><i class="sw" style="background:var(--inflation)"></i>Inflation</span><span><i class="sw" style="background:var(--slowdown)"></i>Slowdown</span></div>
+        <p class="muted xs" id="mapNote"></p>
       </section>
 
       <section class="card wide" id="assetCard" data-card="Assets vs trend">

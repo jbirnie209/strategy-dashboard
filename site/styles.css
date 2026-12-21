@@ -151,3 +151,7 @@ footer .sources li{margin:2px 0}
 .quadGrid .qc{border:1px solid var(--border);border-radius:10px;padding:8px;background:var(--tile);display:flex;flex-direction:column;gap:2px}
 .quadGrid .qc.on{border-width:2px}
 .quadGrid .qc b{font-size:13px}
+.regGrid{grid-template-rows:auto 1fr 1fr;grid-template-columns:minmax(56px,90px) minmax(0,1fr) minmax(0,1fr)}
+.regGrid .qc .here{font-size:11px;font-weight:600}
+.mapSvg{display:block;width:100%;overflow:visible}
+.mapSvg text{font-family:Inter,system-ui,sans-serif}
