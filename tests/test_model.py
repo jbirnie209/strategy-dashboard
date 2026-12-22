@@ -8,10 +8,18 @@ import model as M
 DATA = pathlib.Path(__file__).resolve().parents[1] / 'data'
 
 
-def figures(alloc, start):
+def gate_flag(d):
+    import compass
+    from update import with_treasury
+    fred = {p.stem: pd.read_csv(p, parse_dates=['date']).set_index('date')['value'] for p in (DATA / 'fred').glob('*.csv')}
+    fred = with_treasury(fred, pd.read_csv(DATA / 'treasury.csv', parse_dates=['date']).set_index('date'))
+    return compass.gate(d, fred)[0]
+
+
+def figures(alloc, start, gated=False):
     daily = pd.read_csv(DATA / 'daily.csv', parse_dates=['date'])
     d = M.prepare(daily[daily.date <= '2026-12-18'])
-    r = M.live(d, M.run(d, **M.REC), alloc)
+    r = M.live(d, M.run(d, **M.REC), alloc, gate=gate_flag(d) if gated else None)
     m = (r.date >= start).values
     dts = r.date[m].reset_index(drop=True)
     one = M.stats(r.ret[m].values, r.cash[m].values, dts)
@@ -33,3 +41,32 @@ def test_new_rule_check_figures():
 
 def test_previous_rule_unchanged():
     assert figures(M.LIVE_ALLOC_V6, '1987-01-02') == (17.07, 0.76, -29.43, 10.03)
+
+
+def test_gated_rule_check_figures():
+    """WTI gate (adopted 22 Dec 2026). Research engine v20/eng.py sim3 (research Compass signal, ~97.5% agreement):
+    1987 on ~19.0-19.1% / 0.83; 2003-07 on ~18.3% / 0.88 / -24.2%. Locked to the dashboard's own Compass flag."""
+    assert figures(M.LIVE_ALLOC, '1987-01-02', gated=True) == (18.95, 0.83, -29.31, 10.9)
+    assert figures(M.LIVE_ALLOC, '2003-07-01', gated=True)[:3] == (18.27, 0.88, -24.23)
+    assert figures(M.LIVE_ALLOC_PRE_GATE, '2003-07-01')[:3] == (17.25, 0.84, -22.44)
+
+
+def test_gate_off_in_inflation_drops_wti():
+    import numpy as np
+    assert abs(sum(M.INFL_NO_WTI.values()) - 1) < 1e-12 and 'wti' not in M.INFL_NO_WTI
+    daily = pd.read_csv(DATA / 'daily.csv', parse_dates=['date'])
+    d = M.prepare(daily[daily.date <= '2026-12-18'])
+    base = M.run(d, **M.REC)
+    base['regime'] = 'Inflation'
+    base['up_ty'], base['up_gold'] = False, True
+    off = M.live(d, base, gate=np.zeros(len(d)))
+    on = M.live(d, base, gate=np.ones(len(d)))
+    miss = M.live(d, base, gate=np.full(len(d), np.nan))
+    i = int(np.where((off['e_spx'] == 1) & (off['e_ndx'] == 1) & (off['e_gold'] == 1))[0][-1])   # a fully in-trend day
+    assert off['tw_wti'].abs().max() == 0                         # never any WTI with the flag off
+    T = lambda r, a: r['tw_' + a].iloc[i] / max(r['e_' + a].iloc[i], 1e-12)   # target before trend sizing
+    assert abs(T(off, 'spx') - .64) < 1e-9 and abs(T(off, 'ndx') - .16) < 1e-9
+    assert abs(on['tw_spx'].iloc[i] - .48) < 1e-9 and abs(on['tw_ndx'].iloc[i] - .12) < 1e-9
+    assert abs(off['tw_gold'].iloc[i] - .2) < 1e-9
+    assert (on['tw_wti'] == miss['tw_wti']).all()                 # missing flag = on (old rule)
+    assert (on['tw_wti'] > 0).any()

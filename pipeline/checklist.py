@@ -97,6 +97,18 @@ def build(d, res, fred, asof, prov=None):
                  'detail': '; '.join(spikes) if spikes else
                            ', '.join(f"{NAMES[a]} {L[a + '_vol10'] / L[a + '_vol252']:.1f}x" for a in M.EQ_LEGS)})
 
+    # 6b. WTI gate (Compass inflation flag): matters for the targets only in Inflation
+    if 'gate' in res:
+        g_now, g_prev = bool(L.gate), bool(P.gate)
+        flip = g_now != g_prev
+        bites = flip and L.regime == 'Inflation'
+        rows.append({'check': 'Inflation gate (Compass) changed', 'yes': flip, 'attention': bites,
+                     'detail': (f"Turned {'on' if g_now else 'off'}: "
+                                + ('in Inflation, so WTI ' + ('back in (48/12/20/20)' if g_now else 'out, 64/16/20') + ' from next session'
+                                   if L.regime == 'Inflation' else f'no effect while in {L.regime}')) if flip else
+                               f"{'On' if g_now else 'Off'}: in Inflation WTI " + ('held' if g_now else 'out (64/16/20)')
+                               + ('' if L.regime == 'Inflation' else f'; no effect in {L.regime}')})
+
     # 7. target weights changed (shown at the levered size, % of NAV)
     keys = M.LIVE_ASSETS + ['cash']
     lev = M.LEVERAGE

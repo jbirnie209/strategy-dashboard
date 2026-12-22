@@ -107,6 +107,15 @@ def signals(d, R, be, prov):
     return dict(growth=growth, infl=infl, level=level, mom=mom, bup=bup, quad=quad, ma=ma, lr=lr, sl=sl)
 
 
+def gate(d, fred):
+    """Compass inflation flag for the Countercyclical WTI gate, on d's rows: 1.0 on, 0.0 off, NaN before the
+    breakeven exists (live rule treats NaN as on). Same final/provisional handling as the Compass tab."""
+    R, px, be, prov, source = inputs(d, fred)
+    sig = signals(d, R, be, prov)
+    flag = np.where(be.notna().values, sig['infl'].astype(float), np.nan)
+    return flag, sig, be, prov
+
+
 def run(d, R, sig):
     W = np.full((len(d), len(HOLD)), np.nan)
     for q, Q in enumerate(QUADS):

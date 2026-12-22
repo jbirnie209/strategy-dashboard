@@ -163,6 +163,24 @@
         <p class="muted xs" id="mapNote"></p>
       </section>
 
+      <section class="card wide" id="gateCard" data-card="Inflation gate (Compass)">
+        <div class="row"><span class="lbl">Inflation gate (Compass)</span><span class="muted xs" id="gateAsOf"></span></div>
+        <div class="regimeLine"><span class="regimeName" id="gateName">—</span><span class="muted small" id="gateSince"></span></div>
+        <p class="muted xs" id="gateWhat"></p>
+        <p class="note" id="gateProv" hidden></p>
+        <div class="tiles4 gateTiles" id="gateTiles" data-block="Gate indicators"></div>
+        <div class="pills" id="gatePills"></div>
+        <div class="stack" data-block="Breakeven chart">
+          <div class="row sub"><span>5Y breakeven vs 2.0% and its value 60 days ago</span><span class="num xs" id="beNow"></span></div>
+          <div class="chartBox"><canvas id="beChart" aria-label="5-year breakeven inflation with the 2.0% threshold and its value 60 trading days earlier" role="img"></canvas></div>
+        </div>
+        <div class="stack" data-block="Basket chart">
+          <div class="row sub"><span>Pro-inflation vs defensive sectors</span><span class="muted xxs">XLE ½, XLI/XLF/XLB ⅙ each vs XLU/XLV/XLP ⅓ each</span></div>
+          <div class="chartBox"><canvas id="basketChart" aria-label="Ratio of the pro-inflation sector basket to the defensive basket" role="img"></canvas></div>
+        </div>
+        <p class="muted xxs">Inflation flag on when the 5Y breakeven is above 2.0% and either above its level 60 trading days ago or the basket's 60-day trend is up. It changes the mix only in Inflation; the flag at a close sets the next session's weights.</p>
+      </section>
+
       <section class="card wide" id="assetCard" data-card="Assets vs trend">
         <div class="row"><span class="lbl">Assets vs trend</span><span class="muted xs">distance from moving average</span></div>
         <p class="muted xs" id="assetAsOf"></p>
@@ -185,7 +203,7 @@
     </main>
 
     <footer class="muted xxs" id="foot">
-      Backtest from 1987 with the live rules. Growth 32 S&amp;P / 32 Russell 2000 / 16 Nasdaq 100 / 20 gold (64 S&amp;P / 16 Nasdaq / 20 gold before the Russell has a year of history, Sep 2002); Inflation 48 S&amp;P / 12 Nasdaq 100 / 20 gold / 20 WTI; Slowdown 100% 10Y (Nasdaq added 20 Dec 2026 as 20% of the equity sleeve). S&amp;P, Russell and Nasdaq each kept in thirds by their own 50/100/200-day trends and halved on their own volatility spikes; 10Y, gold and WTI on 200-day trends; 5-day confirmation; trend-out to 10Y. Levered view = cash + 2.1 × (strategy − cash). Not investment advice.
+      Backtest from 1987 with the live rules. Growth 32 S&amp;P / 32 Russell 2000 / 16 Nasdaq 100 / 20 gold (64 S&amp;P / 16 Nasdaq / 20 gold before the Russell has a year of history, Sep 2002); Inflation 48 S&amp;P / 12 Nasdaq 100 / 20 gold / 20 WTI while the Inflation Compass flag is on, else 64 S&amp;P / 16 Nasdaq 100 / 20 gold (WTI gate, adopted 22 Dec 2026; flag treated as on before Jul 2003); Slowdown 100% 10Y (Nasdaq added 20 Dec 2026 as 20% of the equity sleeve). S&amp;P, Russell and Nasdaq each kept in thirds by their own 50/100/200-day trends and halved on their own volatility spikes; 10Y, gold and WTI on 200-day trends; 5-day confirmation; trend-out to 10Y. Levered view = cash + 2.1 × (strategy − cash). Not investment advice.
       <p><b>Data sources.</b> Dates are US trading days and times are US Eastern (ET).</p>
       <ul class="sources">
         <li>S&amp;P 500: CME E-mini S&amp;P 500 futures, front month (ES=F), daily close via Yahoo Finance.</li>
@@ -197,6 +215,7 @@
         <li>Yield curve slope: 10-year minus 1-year Treasury yield (US Treasury; FRED DGS10, DGS1).</li>
         <li>High-yield spread: ICE BofA US High Yield Index option-adjusted spread (FRED BAMLH0A0HYM2).</li>
         <li>Benchmarks: S&amp;P 500 total return (SPY adjusted close via Yahoo Finance from 1993; before that, E-mini price return plus the S&amp;P dividend yield). 60/40 is 60% S&amp;P 500 total return and 40% 10Y Treasury total return.</li>
+        <li>Inflation gate: 5-year breakeven inflation (FRED T5YIE; same day from the US Treasury par nominal and real yield curves, 5Y nominal minus 5Y real) and the SPDR sector ETFs XLE, XLI, XLF, XLB, XLU, XLV, XLP (Yahoo Finance adjusted closes), as on the Inflation Compass tab.</li>
         <li>Cash and financing: 3-month Treasury bill rate (FRED DTB3).</li>
         <li>Macro panel (all FRED): Sahm rule real-time (SAHMREALTIME), unemployment rate (UNRATE), Chicago Fed financial conditions (NFCI), initial jobless claims (ICSA), 10-year real yield (DFII10).</li>
         <li>History before 22 Oct 2026 comes from the strategy workbook; later data is fetched automatically each weekday.</li>

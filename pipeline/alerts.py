@@ -3,7 +3,8 @@
 Usage: python alerts.py prev.json new.json out.md
 Writes out.md (first line = title) only when something changed; prints the title.
 Notable: confirmed regime change, a new raw regime signal starting its confirmation count,
-a change in target allocation, an equity volatility spike starting or ending.
+a change in target allocation, an equity volatility spike starting or ending, the WTI gate flipping while in
+Inflation (a flip in other regimes changes nothing and is not alerted).
 """
 import json, sys
 
@@ -45,6 +46,11 @@ def main(prev_path, new_path, out_path):
         title = title or 'Allocation change'
         items.append(f"**Target allocation:** {mix(new['target'])} (was {mix(old['target'])}). "
                      f"Trades at the next close.")
+    gn, go = new.get('gate') or {}, old.get('gate') or {}
+    if 'on' in gn and 'on' in go and gn['on'] != go['on'] and new['regime'] == 'Inflation':
+        title = title or f"Inflation gate {'on' if gn['on'] else 'off'}"
+        items.append(f"Compass inflation flag turned **{'on' if gn['on'] else 'off'}**: in Inflation, WTI "
+                     + ('is held again (48/12/20/20).' if gn['on'] else 'is out and the mix is 64/16/20.'))
     eq_n, eq_o = new.get('risk', {}).get('eq', {}), old.get('risk', {}).get('eq', {})
     for k, e in eq_n.items():
         was = eq_o.get(k, {}).get('spike')

@@ -19,6 +19,10 @@ LIVE_ALLOC = {'Growth': {'spx': .32, 'r2k': .32, 'ndx': .16, 'gold': .2},
               'Inflation': {'spx': .48, 'ndx': .12, 'gold': .2, 'wti': .2},
               'Slowdown': {'ty': 1.0}}
 GROWTH_NO_R2K = {'spx': .64, 'ndx': .16, 'gold': .2}   # Growth before the Russell has a year of history (Sep 2002)
+# WTI gate (adopted 22 Dec 2026): in Inflation, WTI is held only while the Inflation Compass flag is on;
+# with the flag off its 20% goes to the equities pro rata. Flag missing (before Jul 2003) = on.
+INFL_NO_WTI = {'spx': .64, 'ndx': .16, 'gold': .2}
+LIVE_ALLOC_PRE_GATE = LIVE_ALLOC                       # same mixes, without the gate, for comparison
 LIVE_ALLOC_V6 = {'Growth': {'spx': .4, 'r2k': .4, 'gold': .2}, 'Inflation': {'spx': .6, 'gold': .2, 'wti': .2},
                  'Slowdown': {'ty': 1.0}}            # rule before 20 Dec 2026, for comparison
 GROWTH_NO_R2K_V6 = {'spx': .8, 'gold': .2}
@@ -160,10 +164,11 @@ def ab_exposure(price, ret, ma_confirm=5):
     return sum(fl.values()) / len(SPX_MAS) * np.where(spike, 0.5, 1), fl, v_s, v_l, spike
 
 
-def live(d, base, alloc=LIVE_ALLOC, ma_confirm=5, no_r2k=None):
+def live(d, base, alloc=LIVE_ALLOC, ma_confirm=5, no_r2k=None, gate=None):
     """Live rule on the regimes of `base` (a run() result). S&P and Russell sized by ab_exposure; gold, WTI and
     10Y keep the 200d confirmed flag. Removed weight parks in the 10Y if its flag is on, else cash.
-    Same maths as the asset study's multi.run."""
+    gate: Compass inflation flag per row (True/False, NaN = missing = on); where it is off, Inflation uses INFL_NO_WTI.
+    None = no gate (pre-gate rule). Same maths as the asset study's multi.run."""
     A = LIVE_ASSETS
     X, extra = {}, {}
     no_r2k = no_r2k or (GROWTH_NO_R2K if 'ndx' in alloc['Growth'] else GROWTH_NO_R2K_V6)
@@ -175,8 +180,15 @@ def live(d, base, alloc=LIVE_ALLOC, ma_confirm=5, no_r2k=None):
     X['gold'] = base['up_gold'].values.astype(float)
     X['wti'] = trend_flags(d['wti'], 200, ma_confirm).astype(float)
     has_r2k = (d['r2k'].notna().cumsum() > VOL_SPIKE[1]).values
-    T = np.array([[(no_r2k if (r == 'Growth' and not h and 'r2k' in alloc[r]) else alloc[r]).get(a, 0) for a in A]
-                  for r, h in zip(base['regime'], has_r2k)])
+    g_on = np.ones(len(d), bool) if gate is None else ~(pd.Series(gate, dtype=float).values == 0)
+
+    def mix(r, h, on):
+        if r == 'Growth' and not h and 'r2k' in alloc[r]:
+            return no_r2k
+        if r == 'Inflation' and not on:
+            return INFL_NO_WTI
+        return alloc[r]
+    T = np.array([[mix(r, h, on).get(a, 0) for a in A] for r, h, on in zip(base['regime'], has_r2k, g_on)])
     Xm = np.c_[[X[a] for a in A]].T
     W = T * Xm
     k = A.index('ty')
@@ -199,6 +211,7 @@ def live(d, base, alloc=LIVE_ALLOC, ma_confirm=5, no_r2k=None):
         for f in ('vol10', 'vol252', 'spike'):
             res[f'{a}_{f}'] = extra[a][f]
     res['up_wti'] = X['wti'].astype(bool)
+    res['gate'] = g_on
     return res
 
 

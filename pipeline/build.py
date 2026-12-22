@@ -3,6 +3,7 @@ import json, pathlib, datetime as dt
 import numpy as np, pandas as pd
 import model as M
 import checklist
+import compass
 from update import with_treasury
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -20,6 +21,25 @@ def ds(ts):
     return [t.strftime('%Y-%m-%d') for t in ts]
 
 
+def gate_pulse(d, flag, sig, be, prov, fred):
+    """Today's WTI gate (Compass inflation flag) and the three inputs behind it."""
+    if flag is None:
+        return None
+    on = not flag[-1] == 0
+    since = None
+    for i in range(len(flag) - 1, 0, -1):
+        if (flag[i - 1] == 0) != (flag[-1] == 0):
+            since = d.date.iloc[i].strftime('%Y-%m-%d')
+            break
+    fin = np.where(~prov)[0]
+    j = fin[-1] if len(fin) else len(flag) - 1         # inputs as of the last final reading
+    s = fred.get('T5YIE')
+    return {'on': bool(on), 'since': since, 'provisional': bool(prov[-1]),
+            'be': round(float(be.iloc[-1]), 3), 'be60': round(float(be.shift(compass.BE_MOM).iloc[-1]), 3),
+            'thr': compass.BE_THR, 'level': bool(sig['level'][j]), 'mom': bool(sig['mom'][j]), 'bup': bool(sig['bup'][j]),
+            'obs': s.index.max().strftime('%Y-%m-%d') if s is not None else None}
+
+
 def main():
     daily = pd.read_csv(DATA / 'daily.csv', parse_dates=['date'])
     fred = {p.stem: pd.read_csv(p, parse_dates=['date']).set_index('date')['value'] for p in (DATA / 'fred').glob('*.csv')}
@@ -29,7 +49,12 @@ def main():
     d = M.prepare(daily)
     prov = M.provisional(d.date, fred)         # rows on carried-forward inputs: no confirmations on them
     base = M.run(d, **M.REC, prov=prov)        # regimes and trend flags
-    res = M.live(d, base)                      # live rule: 5 assets, S&P and Russell sized by 'A + B'
+    try:                                       # Compass inflation flag gates WTI in Inflation (missing = on)
+        gflag, gsig, gbe, gprov = compass.gate(d, fred)
+    except Exception as e:
+        print(f'WTI gate FAILED, treating as on ({e!r})')
+        gflag = gsig = gbe = gprov = None
+    res = M.live(d, base, gate=gflag)          # live rule: 6 legs, equities sized by 'A + B', WTI gated in Inflation
     prev = M.live(d, base, M.ALLOC_3)          # previous 3-asset rule, for comparison
     z_hy, z_sl, dep = M.depth(d, res)
     F = M.features(d, res, fred)
@@ -84,6 +109,11 @@ def main():
         'slope': rnd(dd.slope[k], 3), 'sl_med': rnd(full.sl_thr[k], 3),
         'z_hy': rnd(z_hy[m][k], 3), 'z_sl': rnd(z_sl[m][k], 3),
     }
+    if gflag is not None:                      # inflation gate inputs (Compass): breakeven, 60d-ago value, basket
+        series['be'] = rnd(gbe[m].values[k], 3)
+        series['be60'] = rnd(gbe.shift(compass.BE_MOM)[m].values[k], 3)
+        series['basket'] = rnd(np.exp(gsig['lr'])[m].values[k], 4)   # pro-inflation / defensive, cumulative
+        series['gate'] = [None if not np.isfinite(x) else int(x) for x in gflag[m][k]]
     assets = [('spx', 'S&P 500', d.spx, 200), ('r2k', 'Russell 2000', d.r2k, 200), ('ndx', 'Nasdaq 100', d.ndx, 200),
               ('ty', '10Y Treasury TR', d.ty_tr_idx * 100, 200), ('gold', 'Gold', d.gold, 200),
               ('wti', 'WTI crude', d.wti, 200)]
@@ -177,7 +207,8 @@ def main():
         'probs': {'date': pl.name.strftime('%Y-%m-%d'), **{g: round(float(pl[g]), 3) for g in M.REGS}},
         'blend': [round(float(x), 3) for x in blend],
         'target': [float(L['tw_' + a]) for a in M.LIVE_ASSETS] + [float(L.tw_cash)],
-        'alloc': M.LIVE_ALLOC,
+        'alloc': M.LIVE_ALLOC, 'alloc_infl_off': M.INFL_NO_WTI,
+        'gate': gate_pulse(d, gflag, gsig, gbe, gprov, fred),
         'tbill': round(float(d.tbill.iloc[-1]), 2), 'rebalance_today': bool(wchanges and wchanges[0]['d'] == last.strftime('%Y-%m-%d')),
         'last_change': wchanges[0]['d'] if wchanges else None,
         'risk': {'eq': {a: {'trend': {str(n): bool(L[f'{a}_up{n}']) for n in M.SPX_MAS}, 'e': round(float(L['e_' + a]), 3),
@@ -199,7 +230,6 @@ def main():
     (SITE / 'data.json').write_text(json.dumps(out, separators=(',', ':')))
     print('data.json', round((SITE / 'data.json').stat().st_size / 1024), 'KB; as of', pulse['asof'], pulse['regime'])
     try:                                       # Inflation Compass tab (monitor only); never blocks the main page
-        import compass
         compass.main(d, fred)
     except Exception as e:
         print(f'compass.json FAILED ({e!r})')

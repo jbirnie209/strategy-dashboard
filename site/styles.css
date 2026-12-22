@@ -155,3 +155,4 @@ footer .sources li{margin:2px 0}
 .regGrid .qc .here{font-size:11px;font-weight:600}
 .mapSvg{display:block;width:100%;overflow:visible}
 .mapSvg text{font-family:Inter,system-ui,sans-serif}
+@media (min-width:600px){.gateTiles{grid-template-columns:repeat(3,minmax(0,1fr))}}

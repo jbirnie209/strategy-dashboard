@@ -50,7 +50,7 @@ const el = (tag, attrs = {}, ...kids) => {
 
 let D = null;
 const charts = {};
-const state = { perf: "1Y", ind: "1Y", asset: "1Y", risk: "1Y", eq: "spx", eqName: "S&P", lev: "1x", macro: null, openAsset: null };
+const state = { perf: "1Y", ind: "1Y", gate: "1Y", asset: "1Y", risk: "1Y", eq: "spx", eqName: "S&P", lev: "1x", macro: null, openAsset: null };
 const levKey = () => state.lev === "1x" ? "strat" : "lev";
 
 Chart.defaults.font.family = "Inter, system-ui, sans-serif";
@@ -127,11 +127,12 @@ const allocTxt = w => ASSET_KEYS.map((k, i) => k && w[k] ? `${SHORT[i]} ${Math.r
 function renderRegGrid(p, ri) {
   const cell = (r, style, extra) => {
     const on = r === ri;
-    return el("div", { class: "qc" + (on ? " on" : ""), style: style + (on ? `;border-color:${C.reg[r]}` : "") },
+    return el("div", { class: "qc" + (on ? " on" : ""), style: style + (on ? `;border-color:${C.reg[r]}` : "") }, ...[
       el("b", { style: `color:${C.reg[r]}` }, REGS[r]),
-      el("span", { class: "muted" }, allocTxt(p.alloc[REGS[r]])),
+      el("span", { class: "muted" }, allocTxt(r === 1 && p.gate && !p.gate.on ? p.alloc_infl_off : p.alloc[REGS[r]])),
+      r === 1 && p.gate ? el("span", { class: "muted xxs" }, `WTI gate ${p.gate.on ? "on" : "off"}`) : null,
       ...[on ? el("span", { class: "here", style: `color:${C.reg[r]}` }, `● Now · since ${fmtDate(p.since).replace(/ \d{4}$/, "")}`) : null,
-        extra ? el("span", { class: "muted xxs" }, extra) : null].filter(Boolean));
+        extra ? el("span", { class: "muted xxs" }, extra) : null].filter(Boolean)].filter(Boolean));
   };
   $("regGrid").replaceChildren(
     el("div", {}), el("div", { class: "qh" }, "HY below median (tight)"), el("div", { class: "qh" }, "HY above median (wide)"),
@@ -195,6 +196,41 @@ function renderMap() {
 }
 let mapRO;
 
+// ---------- WTI gate (Compass inflation flag) ----------
+function renderGate() {
+  const g = D.pulse.gate, S = D.series;
+  const card = $("gateCard");
+  if (!g || !S.be) { card.hidden = true; return; }
+  const ci = C.reg[1];
+  $("gateAsOf").textContent = `5Y breakeven to ${fmtDate(g.obs)}`;
+  $("gateName").textContent = g.on ? "On" : "Off";
+  $("gateName").style.color = g.on ? ci : C.muted;
+  $("gateSince").textContent = g.since ? `inflation ${g.on ? "rising" : "not rising"} · since ${fmtDate(g.since)}` : "";
+  const inInfl = D.pulse.regime === "Inflation";
+  $("gateWhat").textContent = (g.on ? "In Inflation: WTI held (S&P 48 · Nasdaq 12 · Gold 20 · WTI 20)." : "In Inflation: WTI out (S&P 64 · Nasdaq 16 · Gold 20).")
+    + (inInfl ? " Applies now." : ` No effect while the regime is ${D.pulse.regime}.`);
+  $("gateProv").hidden = !g.provisional;
+  if (g.provisional) $("gateProv").textContent = "Today's breakeven is provisional until FRED/Treasury publish it, so the flag keeps its last final reading.";
+  const tile = (label, v, cmp, ok) => el("div", { class: "tile" }, el("div", { class: "muted xs" }, label),
+    el("div", { class: "v", style: ok ? `color:${ci}` : "" }, v), el("div", { class: "cmp" }, cmp));
+  $("gateTiles").replaceChildren(
+    tile("5Y breakeven vs 2.0%", g.be.toFixed(2) + "%", g.level ? "above: required condition met" : "below: flag off", g.level),
+    tile("vs 60 days ago", signed(g.be - g.be60), `${g.mom ? "up" : "not up"} from ${g.be60.toFixed(2)}%`, g.mom),
+    tile("Basket 60-day trend", g.bup ? "Up" : "Down", "pro-inflation vs defensive sectors", g.bup));
+  $("beNow").textContent = `${g.be.toFixed(2)}% vs ${g.be60.toFixed(2)}%`;
+  const i0 = firstIndex(S.t, startFor(state.gate, D.pulse.asof));
+  const t = S.t.slice(i0), cut = v => v.slice(i0);
+  const thr = t.map(x => ({ x, y: g.thr }));
+  draw("beChart", { type: "line", data: { datasets: [
+    line("2.0% threshold", thr, C.faint, { borderDash: [5, 4], borderWidth: 1 }),
+    line("60 days ago", pts(t, cut(S.be60)), C.muted, { borderDash: [2, 3], borderWidth: 1.2 }),
+    line("5Y breakeven", pts(t, cut(S.be)), ci, { borderWidth: 2 })
+  ] }, options: baseOpts({ yfmt: v => (+v).toFixed(1) + "%" }) });
+  draw("basketChart", { type: "line", data: { datasets: [
+    line("Pro-inflation / defensive", pts(t, cut(S.basket)), C.text, { borderWidth: 1.8 })
+  ] }, options: baseOpts({ yfmt: v => (+v).toFixed(2) }) });
+}
+
 // ---------- pulse ----------
 function renderPulse() {
   const p = D.pulse;
@@ -248,7 +284,8 @@ function renderPulse() {
     const tr = k ? trend[k] : null;
     const eq = p.risk.eq[k];
     const note = eq ? `${Object.values(eq.trend).filter(Boolean).length}/3 trends${eq.spike ? " · vol spike, halved" : ""} · keep ${pct(eq.e, 0)}`
-      : tr ? (tr.confirmed_up ? "↑ in trend (200d)" : "↓ below trend (200d)") : `T-bill ${p.tbill.toFixed(2)}%`;
+      : tr ? (tr.confirmed_up ? "↑ in trend (200d)" : "↓ below trend (200d)")
+        + (k === "wti" && p.gate && !p.gate.on && p.regime === "Inflation" ? " · inflation gate off" : "") : `T-bill ${p.tbill.toFixed(2)}%`;
     rows.append(el("div", { class: "allocRow" },
       el("span", {}, el("i", { class: "dot", style: `background:${C.assets[i]}` }), ASSET_NAMES[i]),
       el("span", { class: "muted xs" }, note),
@@ -548,6 +585,8 @@ async function load() {
   renderTables();
   renderRisk();
   renderIndicators();
+  pills("gatePills", IND_RANGES, "gate", renderGate);
+  renderGate();
   renderMap();
   if (!mapRO) { mapRO = new ResizeObserver(() => renderMap()); mapRO.observe($("mapSvg")); }
   renderAssets();
@@ -614,7 +653,7 @@ window.redrawAll = () => {
   readColors();
   if (meta) meta.setAttribute("content", css("--bg"));
   if (!D) return;
-  renderPulse(); renderPerf(); renderTables(); renderRisk(); renderIndicators(); renderMap(); renderAssets(); renderChecklist();
+  renderPulse(); renderPerf(); renderTables(); renderRisk(); renderIndicators(); renderGate(); renderMap(); renderAssets(); renderChecklist();
 };
 const cBtn = el("button", { class: "themeBtn", type: "button" }, "Customise colours and layout");
 cBtn.addEventListener("click", () => window.openCustomise());
