@@ -95,3 +95,15 @@ def test_new_close_off_the_tick_is_flagged():
     q = {'spx': pd.Series([7196.25, 7215.06], index=after.date)}
     _, warnings = U.check_prices(before, after, q, pd.Timestamp('2026-12-17'))
     assert any(w.startswith('Settlement value') for w in warnings)
+
+
+def test_single_precision_close_on_the_tick_is_not_flagged():
+    """21 Dec 2026: Yahoo sent RTY=F 2718.6 as 2718.60009765625 (float32), which tripped the off-tick warning."""
+    import numpy as np
+    v = float(np.float32(2718.6))
+    before = pd.DataFrame({'date': pd.to_datetime(['2026-12-18']), 'r2k': [2707.4], 'ndx': [28118.25]})
+    after = pd.DataFrame({'date': pd.to_datetime(['2026-12-18', '2026-12-21']), 'r2k': [2707.4, v],
+                          'ndx': [28118.25, float(np.float32(28171.25))]})
+    q = {'r2k': pd.Series([2707.4, v], index=after.date), 'ndx': pd.Series(after.ndx.values, index=after.date)}
+    _, warnings = U.check_prices(before, after, q, pd.Timestamp('2026-12-18'))
+    assert not any(w.startswith('Settlement value') for w in warnings)

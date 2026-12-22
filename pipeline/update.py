@@ -47,6 +47,7 @@ LEVEL_COLS = ['spx', 'r2k', 'ndx', 'gold', 'wti']
 MOVE_LIMITS = {'spx': 0.06, 'r2k': 0.06, 'ndx': 0.07, 'gold': 0.06, 'wti': 0.12}   # one-day moves flagged for review
 REVISE_TOL = 0.005           # a saved close may later be revised (settlement) by up to 0.5%; bigger revisions are refused
 TICKS = {'spx': 0.25, 'r2k': 0.10, 'ndx': 0.25}   # ES, RTY and NQ trade in these ticks; a close off the tick is an index settlement value
+TICK_TOL = 0.05              # in ticks: Yahoo sends single-precision closes (2718.6 arrives as 2718.6001), so allow rounding noise
 
 
 def fetch_fred(sid, start):
@@ -315,7 +316,7 @@ def check_prices(before, after, quotes, anchor, kept=None):
         if q is None:
             continue
         for t in a.index[(a.index > b.index.max()) & a.index.isin(q.index)]:
-            if abs(q[t] / tick - round(q[t] / tick)) > 1e-6:
+            if abs(q[t] / tick - round(q[t] / tick)) > TICK_TOL:
                 warnings.append(f'Settlement value: {col} close {q[t]:.2f} on {t.date()} is not a futures trade price '
                                 f'(likely contract expiry), please check against the front-month close')
     recent = a[a.index > anchor - pd.Timedelta(days=7)]
