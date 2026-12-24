@@ -116,7 +116,7 @@ def main():
         series['basket'] = rnd(np.exp(gsig['lr'])[m].values[k], 4)   # pro-inflation / defensive, cumulative
         series['gate'] = [None if not np.isfinite(x) else int(x) for x in gflag[m][k]]
     assets = [('spx', 'S&P 500', d.spx, 200), ('r2k', 'Russell 2000', d.r2k, 200), ('ndx', 'Nasdaq 100', d.ndx, 200),
-              ('xlu', 'XLU (utilities)', d.xlu, 200),
+              ('xlu', 'XLU (via XAU futures)', d.xlu, 200),
               ('ty', '10Y Treasury TR', d.ty_tr_idx * 100, 200), ('gold', 'Gold', d.gold, 200),
               ('wti', 'WTI crude', d.wti, 200)]
     asset_meta = []

@@ -170,10 +170,13 @@ def ab_exposure(price, ret, ma_confirm=5):
 
 
 def add_xlu(d, path):
-    """Add XLU (Yahoo adjusted close, dividends in) from data/compass.csv to an engine frame: columns xlu, r_xlu."""
+    """Add XLU to an engine frame (columns xlu, r_xlu) from data/compass.csv. The live leg is held via XAU futures, so
+    it uses XLU_PX (Yahoo split-adjusted close, price only, like the other futures legs); before that column exists,
+    the adjusted close."""
     try:
-        s = pd.read_csv(path, usecols=['date', 'XLU'], parse_dates=['date']).set_index('date').XLU.dropna()
-    except (OSError, ValueError):
+        cp = pd.read_csv(path, parse_dates=['date']).set_index('date')
+        s = (cp['XLU_PX'] if 'XLU_PX' in cp else cp['XLU']).dropna()
+    except (OSError, ValueError, KeyError):
         d['xlu'], d['r_xlu'] = np.nan, 0.0
         return d
     px = s.reindex(s.index.union(d.date)).ffill(limit=5).reindex(d.date.values)

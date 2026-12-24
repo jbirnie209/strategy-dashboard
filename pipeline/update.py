@@ -167,8 +167,9 @@ def stamp(key):
     path.write_text(json.dumps(cur, indent=1) + '\n')
 
 
-def fetch_yahoo_adj(sym, start='1993-01-01'):
-    """Full-history daily adjusted closes (splits and dividends) from Yahoo, completed sessions only."""
+def fetch_yahoo_adj(sym, start='1993-01-01', field='adjclose'):
+    """Full-history daily adjusted closes (splits and dividends) from Yahoo, completed sessions only.
+    field='close': split-adjusted close without dividends (price return, like a futures contract)."""
     p1 = int(pd.Timestamp(start, tz='UTC').timestamp())
     p2 = int(dt.datetime.now(dt.timezone.utc).timestamp())
     r = requests.get(f'https://query1.finance.yahoo.com/v8/finance/chart/{sym}', headers=UA, timeout=30,
@@ -177,7 +178,7 @@ def fetch_yahoo_adj(sym, start='1993-01-01'):
     res = r.json()['chart']['result'][0]
     tz = res['meta'].get('exchangeTimezoneName', 'America/New_York')
     local = pd.to_datetime(np.array(res['timestamp']), unit='s', utc=True).tz_convert(tz)
-    adj = res['indicators']['adjclose'][0]['adjclose']
+    adj = res['indicators']['adjclose'][0]['adjclose'] if field == 'adjclose' else res['indicators']['quote'][0]['close']
     s = pd.Series(adj, index=local.tz_localize(None).normalize(), dtype=float).dropna()
     s = s[~s.index.duplicated(keep='last')]
     now = pd.Timestamp.now(tz=tz)
@@ -202,6 +203,13 @@ def update_compass():
     if len(got) < len(COMPASS_ETFS) or short:
         print(f'Compass prices NOT updated (missing or short: {sorted(set(COMPASS_ETFS) - set(got)) + short})')
         return
+    try:                                       # live XLU leg is held via XAU futures: price only, no dividends
+        got['XLU_PX'] = fetch_yahoo_adj('XLU', field='close')
+        print(f"Yahoo close XLU (price only): {len(got['XLU_PX'])} days, last {got['XLU_PX'].iloc[-1]:.2f}")
+    except Exception as e:
+        if 'XLU_PX' in old:
+            got['XLU_PX'] = old['XLU_PX'].dropna()
+        print(f'Yahoo close XLU: FAILED ({e}), kept saved column')
     new = pd.DataFrame(got).sort_index()
     new = new[new.index.dayofweek < 5]
     if len(old) and new.index.max() < old.index.max():
