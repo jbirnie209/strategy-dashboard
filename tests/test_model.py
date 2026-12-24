@@ -19,6 +19,7 @@ def gate_flag(d):
 def figures(alloc, start, gated=False):
     daily = pd.read_csv(DATA / 'daily.csv', parse_dates=['date'])
     d = M.prepare(daily[daily.date <= '2026-12-18'])
+    M.add_xlu(d, DATA / 'compass.csv')
     r = M.live(d, M.run(d, **M.REC), alloc, gate=gate_flag(d) if gated else None)
     m = (r.date >= start).values
     dts = r.date[m].reset_index(drop=True)
@@ -28,15 +29,16 @@ def figures(alloc, start, gated=False):
 
 
 def test_allocations_sum_to_one():
-    for a in list(M.LIVE_ALLOC.values()) + [M.GROWTH_NO_R2K]:
+    for a in list(M.LIVE_ALLOC.values()) + list(M.LIVE_ALLOC_PRE_XLU.values()) + [M.GROWTH_NO_R2K, M.INFL_NO_WTI]:
         assert abs(sum(a.values()) - 1) < 1e-12
     assert abs(M.LIVE_ALLOC['Growth']['ndx'] / (1 - M.LIVE_ALLOC['Growth']['gold']) - 0.2) < 1e-12
     assert abs(M.LIVE_ALLOC['Inflation']['ndx'] / 0.6 - 0.2) < 1e-12
+    assert M.LIVE_ALLOC['Inflation']['xlu'] == M.LIVE_ALLOC['Inflation']['spx'] == .24
 
 
 def test_new_rule_check_figures():
-    assert figures(M.LIVE_ALLOC, '1987-01-02') == (18.35, 0.81, -29.31, 10.62)
-    assert figures(M.LIVE_ALLOC, '2003-01-02')[:3] == (17.62, 0.86, -22.44)
+    assert figures(M.LIVE_ALLOC_PRE_XLU, '1987-01-02') == (18.35, 0.81, -29.31, 10.62)
+    assert figures(M.LIVE_ALLOC_PRE_XLU, '2003-01-02')[:3] == (17.62, 0.86, -22.44)
 
 
 def test_previous_rule_unchanged():
@@ -46,8 +48,8 @@ def test_previous_rule_unchanged():
 def test_gated_rule_check_figures():
     """WTI gate (adopted 22 Dec 2026). Research engine v20/eng.py sim3 (research Compass signal, ~97.5% agreement):
     1987 on ~19.0-19.1% / 0.83; 2003-07 on ~18.3% / 0.88 / -24.2%. Locked to the dashboard's own Compass flag."""
-    assert figures(M.LIVE_ALLOC, '1987-01-02', gated=True) == (18.95, 0.83, -29.31, 10.9)
-    assert figures(M.LIVE_ALLOC, '2003-07-01', gated=True)[:3] == (18.27, 0.88, -24.23)
+    assert figures(M.LIVE_ALLOC_PRE_XLU, '1987-01-02', gated=True) == (18.95, 0.83, -29.31, 10.9)
+    assert figures(M.LIVE_ALLOC_PRE_XLU, '2003-07-01', gated=True)[:3] == (18.27, 0.88, -24.23)
     assert figures(M.LIVE_ALLOC_PRE_GATE, '2003-07-01')[:3] == (17.25, 0.84, -22.44)
 
 
@@ -59,9 +61,10 @@ def test_gate_off_in_inflation_drops_wti():
     base = M.run(d, **M.REC)
     base['regime'] = 'Inflation'
     base['up_ty'], base['up_gold'] = False, True
-    off = M.live(d, base, gate=np.zeros(len(d)))
-    on = M.live(d, base, gate=np.ones(len(d)))
-    miss = M.live(d, base, gate=np.full(len(d), np.nan))
+    A = M.LIVE_ALLOC_PRE_XLU
+    off = M.live(d, base, A, gate=np.zeros(len(d)))
+    on = M.live(d, base, A, gate=np.ones(len(d)))
+    miss = M.live(d, base, A, gate=np.full(len(d), np.nan))
     i = int(np.where((off['e_spx'] == 1) & (off['e_ndx'] == 1) & (off['e_gold'] == 1))[0][-1])   # a fully in-trend day
     assert off['tw_wti'].abs().max() == 0                         # never any WTI with the flag off
     T = lambda r, a: r['tw_' + a].iloc[i] / max(r['e_' + a].iloc[i], 1e-12)   # target before trend sizing
@@ -70,3 +73,29 @@ def test_gate_off_in_inflation_drops_wti():
     assert abs(off['tw_gold'].iloc[i] - .2) < 1e-9
     assert (on['tw_wti'] == miss['tw_wti']).all()                 # missing flag = on (old rule)
     assert (on['tw_wti'] > 0).any()
+
+
+def test_xlu_rule_check_figures():
+    """XLU in Inflation with the gate on (adopted 24 Dec 2026). Research engine v26 (research Compass signal):
+    gate rule 19.05% -> 19.65% / 0.86 from 1987; 18.25 -> 19.26 / 0.93 from Jul 2003. Locked to the dashboard's flag."""
+    assert figures(M.LIVE_ALLOC, '1987-01-02', gated=True) == (19.69, 0.86, -29.31, 11.22)
+    assert figures(M.LIVE_ALLOC, '2003-07-01', gated=True)[:3] == (19.53, 0.95, -24.23)
+
+
+def test_xlu_follows_sp_exposure_and_waits_for_history():
+    import numpy as np
+    daily = pd.read_csv(DATA / 'daily.csv', parse_dates=['date'])
+    d = M.prepare(daily[daily.date <= '2026-12-18'])
+    M.add_xlu(d, DATA / 'compass.csv')
+    base = M.run(d, **M.REC)
+    base['regime'] = 'Inflation'
+    base['up_ty'] = False
+    r = M.live(d, base, gate=np.ones(len(d)))
+    first = d.date[d.xlu.notna()].iloc[0]
+    later = r.date > first + pd.Timedelta(days=400)
+    assert np.allclose(r.tw_xlu[later], r.tw_spx[later]) and (r.tw_xlu[later] > 0).any()   # same slice, S&P exposure
+    early = (r.date > first) & (r.date < first + pd.Timedelta(days=300))
+    assert (r.tw_xlu[early] == 0).all()                          # no XLU in its first year ...
+    assert np.allclose(r.tw_spx[early], .48 * r.e_spx[early])     # ... its slice stays in the S&P
+    off = M.live(d, base, gate=np.zeros(len(d)))
+    assert (off.tw_xlu == 0).all()                               # gate off: no XLU

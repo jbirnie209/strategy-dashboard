@@ -9,7 +9,7 @@ Inflation (a flip in other regimes changes nothing and is not alerted).
 import json, sys
 
 URL = 'https://jbirnie209.github.io/strategy-dashboard/'
-NAMES = ['S&P', 'Russell', 'Nasdaq', '10Y', 'Gold', 'WTI', 'Cash']
+NAMES = ['S&P', 'Russell', 'Nasdaq', 'XLU', '10Y', 'Gold', 'WTI', 'Cash']
 EQ = {'spx': 'S&P 500', 'r2k': 'Russell 2000', 'ndx': 'Nasdaq 100'}
 
 
@@ -50,7 +50,7 @@ def main(prev_path, new_path, out_path):
     if 'on' in gn and 'on' in go and gn['on'] != go['on'] and new['regime'] == 'Inflation':
         title = title or f"Inflation gate {'on' if gn['on'] else 'off'}"
         items.append(f"Compass inflation flag turned **{'on' if gn['on'] else 'off'}**: in Inflation, WTI "
-                     + ('is held again (48/12/20/20).' if gn['on'] else 'is out and the mix is 64/16/20.'))
+                     + ('and XLU are held again (S&P 24 / XLU 24 / Nasdaq 12 / gold 20 / WTI 20).' if gn['on'] else 'and XLU are out and the mix is 64/16/20.'))
     eq_n, eq_o = new.get('risk', {}).get('eq', {}), old.get('risk', {}).get('eq', {})
     for k, e in eq_n.items():
         was = eq_o.get(k, {}).get('spike')

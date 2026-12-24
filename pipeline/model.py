@@ -12,17 +12,22 @@ BASE_ALLOC = {'Growth': (0.8, 0.0, 0.2), 'Inflation': (0.6, 0.0, 0.4), 'Slowdown
 REC = dict(ma_len=200, ma_confirm=5, regime_confirm=5, trend_out='10y')
 SPX_MAS = (50, 100, 200)        # live rule 'A + B': S&P exposure = share of these confirmed trends ...
 VOL_SPIKE = (10, 252, 2.0)      # ... halved when 10d realised vol > 2 x 1y realised vol (same day)
-LIVE_ASSETS = ['spx', 'r2k', 'ndx', 'ty', 'gold', 'wti']
+LIVE_ASSETS = ['spx', 'r2k', 'ndx', 'xlu', 'ty', 'gold', 'wti']   # xlu = utilities ETF, sized by the S&P's trend
 EQ_LEGS = ('spx', 'r2k', 'ndx')  # equity legs sized by 'A + B' on their own prices
 # Nasdaq 100 = 20% of the equity sleeve in Growth and Inflation, pro rata (adopted 20 Dec 2026)
+# XLU (utilities) takes half the S&P slot in Inflation while the WTI gate is on (adopted 24 Dec 2026); it has no
+# trend filter of its own and follows the S&P's 'A + B' exposure
 LIVE_ALLOC = {'Growth': {'spx': .32, 'r2k': .32, 'ndx': .16, 'gold': .2},
-              'Inflation': {'spx': .48, 'ndx': .12, 'gold': .2, 'wti': .2},
+              'Inflation': {'spx': .24, 'xlu': .24, 'ndx': .12, 'gold': .2, 'wti': .2},
               'Slowdown': {'ty': 1.0}}
+LIVE_ALLOC_PRE_XLU = {'Growth': LIVE_ALLOC['Growth'], 'Inflation': {'spx': .48, 'ndx': .12, 'gold': .2, 'wti': .2},
+                      'Slowdown': {'ty': 1.0}}      # rule before 24 Dec 2026; also Inflation before XLU has a year of history
+XLU_HIST = 252
 GROWTH_NO_R2K = {'spx': .64, 'ndx': .16, 'gold': .2}   # Growth before the Russell has a year of history (Sep 2002)
 # WTI gate (adopted 22 Dec 2026): in Inflation, WTI is held only while the Inflation Compass flag is on;
 # with the flag off its 20% goes to the equities pro rata. Flag missing (before Jul 2003) = on.
 INFL_NO_WTI = {'spx': .64, 'ndx': .16, 'gold': .2}
-LIVE_ALLOC_PRE_GATE = LIVE_ALLOC                       # same mixes, without the gate, for comparison
+LIVE_ALLOC_PRE_GATE = LIVE_ALLOC_PRE_XLU               # same mixes, run without the gate, for comparison
 LIVE_ALLOC_V6 = {'Growth': {'spx': .4, 'r2k': .4, 'gold': .2}, 'Inflation': {'spx': .6, 'gold': .2, 'wti': .2},
                  'Slowdown': {'ty': 1.0}}            # rule before 20 Dec 2026, for comparison
 GROWTH_NO_R2K_V6 = {'spx': .8, 'gold': .2}
@@ -164,6 +169,20 @@ def ab_exposure(price, ret, ma_confirm=5):
     return sum(fl.values()) / len(SPX_MAS) * np.where(spike, 0.5, 1), fl, v_s, v_l, spike
 
 
+def add_xlu(d, path):
+    """Add XLU (Yahoo adjusted close, dividends in) from data/compass.csv to an engine frame: columns xlu, r_xlu."""
+    try:
+        s = pd.read_csv(path, usecols=['date', 'XLU'], parse_dates=['date']).set_index('date').XLU.dropna()
+    except (OSError, ValueError):
+        d['xlu'], d['r_xlu'] = np.nan, 0.0
+        return d
+    px = s.reindex(s.index.union(d.date)).ffill(limit=5).reindex(d.date.values)
+    px[px.index < s.index.min()] = np.nan
+    d['xlu'] = px.values
+    d['r_xlu'] = pd.Series(d['xlu']).pct_change(fill_method=None).fillna(0).values
+    return d
+
+
 def live(d, base, alloc=LIVE_ALLOC, ma_confirm=5, no_r2k=None, gate=None):
     """Live rule on the regimes of `base` (a run() result). S&P and Russell sized by ab_exposure; gold, WTI and
     10Y keep the 200d confirmed flag. Removed weight parks in the 10Y if its flag is on, else cash.
@@ -176,26 +195,32 @@ def live(d, base, alloc=LIVE_ALLOC, ma_confirm=5, no_r2k=None, gate=None):
         e, fl, v_s, v_l, spike = ab_exposure(d[a], d['r_' + a], ma_confirm)
         X[a] = e
         extra[a] = dict(fl=fl, vol10=v_s, vol252=v_l, spike=spike)
+    X['xlu'] = X['spx']                              # XLU follows the S&P's exposure
     X['ty'] = base['up_ty'].values.astype(float)
     X['gold'] = base['up_gold'].values.astype(float)
     X['wti'] = trend_flags(d['wti'], 200, ma_confirm).astype(float)
     has_r2k = (d['r2k'].notna().cumsum() > VOL_SPIKE[1]).values
+    has_xlu = (d['xlu'].notna().cumsum() > XLU_HIST).values if 'xlu' in d else np.zeros(len(d), bool)
     g_on = np.ones(len(d), bool) if gate is None else ~(pd.Series(gate, dtype=float).values == 0)
 
-    def mix(r, h, on):
+    def mix(r, h, on, hx):
         if r == 'Growth' and not h and 'r2k' in alloc[r]:
             return no_r2k
         if r == 'Inflation' and not on:
             return INFL_NO_WTI
+        if r == 'Inflation' and not hx and 'xlu' in alloc[r]:
+            return LIVE_ALLOC_PRE_XLU['Inflation']    # XLU slice stays in the S&P until XLU has a year of history
         return alloc[r]
-    T = np.array([[mix(r, h, on).get(a, 0) for a in A] for r, h, on in zip(base['regime'], has_r2k, g_on)])
+    T = np.array([[mix(r, h, on, hx).get(a, 0) for a in A]
+                  for r, h, on, hx in zip(base['regime'], has_r2k, g_on, has_xlu)])
     Xm = np.c_[[X[a] for a in A]].T
     W = T * Xm
     k = A.index('ty')
     W[:, k] += (T - W).sum(1) * Xm[:, k]
     Wl = np.r_[np.zeros((1, len(A))), W[:-1]]
     rc = d['r_cash'].values
-    R = np.c_[[d['r_ty_tr'].values - rc if a == 'ty' else d['r_' + a].values for a in A]].T
+    R = np.c_[[d['r_ty_tr'].values - rc if a == 'ty' else d['r_' + a].values if 'r_' + a in d else np.zeros(len(d))
+               for a in A]].T
     funded = [i for i, a in enumerate(A) if a != 'ty']
     res = base.copy()
     res['ret'] = (Wl * R).sum(1) + rc * np.maximum(1 - Wl[:, funded].sum(1), 0)

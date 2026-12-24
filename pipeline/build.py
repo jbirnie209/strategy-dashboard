@@ -47,6 +47,7 @@ def main():
     if tp.exists():                            # same-day 1Y/10Y from Treasury for days FRED hasn't posted yet
         fred = with_treasury(fred, pd.read_csv(tp, parse_dates=['date']).set_index('date'))
     d = M.prepare(daily)
+    M.add_xlu(d, DATA / 'compass.csv')         # XLU (Inflation, gate on), adjusted closes from the Compass data
     prov = M.provisional(d.date, fred)         # rows on carried-forward inputs: no confirmations on them
     base = M.run(d, **M.REC, prov=prov)        # regimes and trend flags
     try:                                       # Compass inflation flag gates WTI in Inflation (missing = on)
@@ -115,6 +116,7 @@ def main():
         series['basket'] = rnd(np.exp(gsig['lr'])[m].values[k], 4)   # pro-inflation / defensive, cumulative
         series['gate'] = [None if not np.isfinite(x) else int(x) for x in gflag[m][k]]
     assets = [('spx', 'S&P 500', d.spx, 200), ('r2k', 'Russell 2000', d.r2k, 200), ('ndx', 'Nasdaq 100', d.ndx, 200),
+              ('xlu', 'XLU (utilities)', d.xlu, 200),
               ('ty', '10Y Treasury TR', d.ty_tr_idx * 100, 200), ('gold', 'Gold', d.gold, 200),
               ('wti', 'WTI crude', d.wti, 200)]
     asset_meta = []
@@ -129,7 +131,11 @@ def main():
         meta = {'key': key, 'name': name, 'ma_len': n, 'price': round(p_last, 5), 'ma': round(ma_last, 5),
                 'dist': round(p_last / ma_last - 1, 4), 'above': bool(p_last > ma_last), 'in_rules': n == 200}
         meta['asof'] = min(last, fred['DGS10'].index.max()).strftime('%Y-%m-%d') if key == 'ty' else last.strftime('%Y-%m-%d')
-        if key in M.LIVE_ASSETS:
+        if key == 'xlu':                             # no trend filter of its own: follows the S&P's exposure
+            meta['in_rules'] = False
+            meta['sized_by'] = 'spx'
+            meta['confirmed_up'] = bool(res['e_spx'].iloc[-1] > 0)
+        elif key in M.LIVE_ASSETS:
             meta['confirmed_up'] = bool(res[f'{key}_up200' if key in M.EQ_LEGS else 'up_' + key].iloc[-1])
         asset_meta.append(meta)
 
@@ -160,7 +166,8 @@ def main():
               for y in np.unique(yr)]
     held = np.concatenate([full.regime.values[:1], full.regime.values[:-1]])
     # each asset as the strategy holds it: futures price returns, 10Y total return minus cash
-    leg = {'spx': dd.r_spx, 'r2k': dd.r_r2k.where(dd.r2k.notna()), 'ndx': dd.r_ndx.where(dd.ndx.notna()), 'ty': dd.r_ty_tr - dd.r_cash,
+    leg = {'spx': dd.r_spx, 'r2k': dd.r_r2k.where(dd.r2k.notna()), 'ndx': dd.r_ndx.where(dd.ndx.notna()),
+           'xlu': dd.r_xlu.where(dd.xlu.notna()), 'ty': dd.r_ty_tr - dd.r_cash,
            'gold': dd.r_gold, 'wti': dd.r_wti.where(dd.wti.notna())}
     ann = lambda x: round(float(np.prod(1 + x) ** (261 / len(x)) - 1), 4) if len(x) else None
     # strategy return split by source: held weight x leg return, plus T-bill on the unfunded part (adds up exactly)

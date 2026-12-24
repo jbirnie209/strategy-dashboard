@@ -8,15 +8,15 @@ function readColors() {
   card: css("--card"), neg: css("--neg"), grid: css("--grid"), band: parseFloat(css("--band")) || 0.2,
   probfill: parseFloat(css("--probfill")) || 0.5,
   reg: [css("--growth"), css("--inflation"), css("--slowdown")],
-  assets: [css("--a-spx"), css("--a-r2k"), css("--a-ndx"), css("--a-ty"), css("--a-gold"), css("--a-wti"), css("--a-cash")]
+  assets: [css("--a-spx"), css("--a-r2k"), css("--a-ndx"), css("--a-xlu"), css("--a-ty"), css("--a-gold"), css("--a-wti"), css("--a-cash")]
   });
   Chart.defaults.color = C.muted;
   Chart.defaults.borderColor = C.border;
 }
 readColors();
-const ASSET_KEYS = ["spx", "r2k", "ndx", "ty", "gold", "wti", null];
-const ASSET_NAMES = ["S&P 500", "Russell 2000", "Nasdaq 100", "10Y Treasury", "Gold", "WTI crude", "Cash"];
-const SHORT = ["S&P", "Russell", "Nasdaq", "10Y", "Gold", "WTI", "Cash"];
+const ASSET_KEYS = ["spx", "r2k", "ndx", "xlu", "ty", "gold", "wti", null];
+const ASSET_NAMES = ["S&P 500", "Russell 2000", "Nasdaq 100", "XLU (utilities)", "10Y Treasury", "Gold", "WTI crude", "Cash"];
+const SHORT = ["S&P", "Russell", "Nasdaq", "XLU", "10Y", "Gold", "WTI", "Cash"];
 const N_LEGS = ASSET_KEYS.length - 1;
 const EQ = { spx: "S&P", r2k: "Russell", ndx: "Nasdaq" };
 const mix = (w, f = pct) => w.map((x, i) => x > 0 ? `${SHORT[i]} ${f(x, 0)}` : null).filter(Boolean).join(" · ");
@@ -207,7 +207,7 @@ function renderGate() {
   $("gateName").style.color = g.on ? ci : C.muted;
   $("gateSince").textContent = g.since ? `inflation ${g.on ? "rising" : "not rising"} · since ${fmtDate(g.since)}` : "";
   const inInfl = D.pulse.regime === "Inflation";
-  $("gateWhat").textContent = (g.on ? "In Inflation: WTI held (S&P 48 · Nasdaq 12 · Gold 20 · WTI 20)." : "In Inflation: WTI out (S&P 64 · Nasdaq 16 · Gold 20).")
+  $("gateWhat").textContent = (g.on ? "In Inflation: WTI and XLU held (S&P 24 · XLU 24 · Nasdaq 12 · Gold 20 · WTI 20)." : "In Inflation: WTI and XLU out (S&P 64 · Nasdaq 16 · Gold 20).")
     + (inInfl ? " Applies now." : ` No effect while the regime is ${D.pulse.regime}.`);
   $("gateProv").hidden = !g.provisional;
   if (g.provisional) $("gateProv").textContent = "Today's breakeven is provisional until FRED/Treasury publish it, so the flag keeps its last final reading.";
@@ -284,6 +284,7 @@ function renderPulse() {
     const tr = k ? trend[k] : null;
     const eq = p.risk.eq[k];
     const note = eq ? `${Object.values(eq.trend).filter(Boolean).length}/3 trends${eq.spike ? " · vol spike, halved" : ""} · keep ${pct(eq.e, 0)}`
+      : k === "xlu" ? `follows S&P trend · keep ${pct(p.risk.eq.spx.e, 0)}`
       : tr ? (tr.confirmed_up ? "↑ in trend (200d)" : "↓ below trend (200d)")
         + (k === "wti" && p.gate && !p.gate.on && p.regime === "Inflation" ? " · inflation gate off" : "") : `T-bill ${p.tbill.toFixed(2)}%`;
     rows.append(el("div", { class: "allocRow" },
@@ -500,7 +501,7 @@ function renderAssets() {
     + (ty ? `. 10Y yield: ${fmtDay(ty.asof)} (US Treasury, published late afternoon ET)` : "") + ".";
   for (const a of D.assets) {
     const row = el("button", { class: "assetRow", type: "button", "aria-expanded": String(state.openAsset === a.key) },
-      el("span", {}, a.name, " ", el("span", { class: "tag" }, `${a.ma_len}d${a.in_rules ? "" : " · not in rules"}`),
+      el("span", {}, a.name, " ", el("span", { class: "tag" }, a.sized_by ? "follows S&P trend" : `${a.ma_len}d${a.in_rules ? "" : " · not in rules"}`),
         a.asof && a.asof < D.pulse.asof ? el("span", { class: "muted xxs" }, ` to ${fmtDate(a.asof).replace(/ \d{4}$/, "")}`) : ""),
       el("span", { class: "num muted xs" }, a.price.toLocaleString("en-US", { maximumFractionDigits: a.price > 100 ? 1 : 4 })),
       el("span", { class: "num" }, `${a.above ? "↑" : "↓"} ${a.dist >= 0 ? "+" : "−"}${Math.abs(a.dist * 100).toFixed(1)}%`));

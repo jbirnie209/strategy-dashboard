@@ -6,9 +6,9 @@ import numpy as np, pandas as pd
 from pandas.tseries.holiday import USFederalHolidayCalendar
 import model as M
 
-NAMES = {'spx': 'S&P', 'r2k': 'Russell', 'ndx': 'Nasdaq', 'ty': '10Y', 'gold': 'Gold', 'wti': 'WTI', 'cash': 'Cash'}
+NAMES = {'spx': 'S&P', 'r2k': 'Russell', 'ndx': 'Nasdaq', 'xlu': 'XLU', 'ty': '10Y', 'gold': 'Gold', 'wti': 'WTI', 'cash': 'Cash'}
 # contract multipliers for the sizing helper (price x multiplier = notional per contract)
-CONTRACTS = {'spx': ('MES', 5), 'r2k': ('M2K', 5), 'ndx': ('MNQ', 2), 'gold': ('MGC', 10), 'wti': ('MCL', 100), 'ty': ('ZN', 1000)}
+CONTRACTS = {'spx': ('MES', 5), 'r2k': ('M2K', 5), 'ndx': ('MNQ', 2), 'xlu': ('XLU shares', 1), 'gold': ('MGC', 10), 'wti': ('MCL', 100), 'ty': ('ZN', 1000)}
 
 
 def zn_price(y10_pct):
@@ -104,9 +104,9 @@ def build(d, res, fred, asof, prov=None):
         bites = flip and L.regime == 'Inflation'
         rows.append({'check': 'Inflation gate (Compass) changed', 'yes': flip, 'attention': bites,
                      'detail': (f"Turned {'on' if g_now else 'off'}: "
-                                + ('in Inflation, so WTI ' + ('back in (48/12/20/20)' if g_now else 'out, 64/16/20') + ' from next session'
+                                + ('in Inflation, so WTI and XLU ' + ('back in (24/24/12/20/20)' if g_now else 'out, 64/16/20') + ' from next session'
                                    if L.regime == 'Inflation' else f'no effect while in {L.regime}')) if flip else
-                               f"{'On' if g_now else 'Off'}: in Inflation WTI " + ('held' if g_now else 'out (64/16/20)')
+                               f"{'On' if g_now else 'Off'}: in Inflation WTI and XLU " + ('held' if g_now else 'out (64/16/20)')
                                + ('' if L.regime == 'Inflation' else f'; no effect in {L.regime}')})
 
     # 7. target weights changed (shown at the levered size, % of NAV)
