@@ -77,9 +77,10 @@ def test_gate_off_in_inflation_drops_wti():
 
 def test_xlu_rule_check_figures():
     """XLU in Inflation with the gate on (adopted 24 Dec 2026). Research engine v26 (research Compass signal):
-    gate rule 19.05% -> 19.65% / 0.86 from 1987; 18.25 -> 19.26 / 0.93 from Jul 2003. Locked to the dashboard's flag."""
-    assert figures(M.LIVE_ALLOC, '1987-01-02', gated=True) == (19.69, 0.86, -29.31, 11.22)
-    assert figures(M.LIVE_ALLOC, '2003-07-01', gated=True)[:3] == (19.53, 0.95, -24.23)
+    gate rule 19.05% -> 19.65% / 0.86 from 1987; 18.25 -> 19.26 / 0.93 from Jul 2003. Locked to the dashboard's flag,
+    with XLU price only (XLU_PX: held via XAU futures, 24 Dec 2026); with dividends it was 19.69 / 0.86 and 19.53 / 0.95."""
+    assert figures(M.LIVE_ALLOC, '1987-01-02', gated=True) == (19.5, 0.86, -29.31, 11.13)
+    assert figures(M.LIVE_ALLOC, '2003-07-01', gated=True)[:3] == (19.19, 0.93, -24.23)
 
 
 def test_xlu_follows_sp_exposure_and_waits_for_history():
