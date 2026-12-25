@@ -162,12 +162,13 @@
         <p class="muted xs" id="hyTrigWhat"></p>
         <p class="note" id="hyTrigProv" hidden></p>
         <div class="tiles4 gateTiles" id="hyTrigTiles" data-block="Trigger figures"></div>
+        <p class="small" id="hyHealLine"></p>
         <div class="pills" id="hyTrigPills"></div>
         <div class="stack" data-block="Trigger chart">
           <div class="row sub"><span>HY spread above its 2-month low (bp)</span><span class="num xs" id="hyGapNow"></span></div>
           <div class="chartBox"><canvas id="hyGapChart" aria-label="HY spread above its 2-month low, with the 75bp trigger line" role="img"></canvas></div>
         </div>
-        <p class="muted xxs">On when the previous day's HY spread is 75bp or more above its low of the last 42 trading days. While on, the S&amp;P, Russell, Nasdaq and XLU exposures are halved, on top of any volatility halving; the cut weight goes to the 10Y if it is in trend, else cash. Applies in every regime from the next session.</p>
+        <p class="muted xxs">On when the previous day's HY spread is 75bp or more above its low of the last 42 trading days. While on, the S&amp;P, Russell, Nasdaq and XLU exposures are halved, on top of any volatility halving; the cut weight goes to the 10Y if it is in trend, else cash. Applies in every regime from the next session. Healing release: while the previous day's HY spread is 50bp or more below its high of the last 63 trading days, neither halving applies.</p>
       </section>
 
       <section class="card wide" id="mapCard" data-card="Regime history map">
@@ -217,7 +218,7 @@
     </main>
 
     <footer class="muted xxs" id="foot">
-      Backtest from 1987 with the live rules. Growth 32 S&amp;P / 32 Russell 2000 / 16 Nasdaq 100 / 20 gold (64 S&amp;P / 16 Nasdaq / 20 gold before the Russell has a year of history, Sep 2002); Inflation 24 S&amp;P / 24 XLU / 12 Nasdaq 100 / 20 gold / 20 WTI while the Inflation Compass flag is on (48 S&amp;P instead of 24/24 before XLU has a year of history, Dec 1999; XLU added 24 Dec 2026, sized by the S&amp;P's trend exposure), else 64 S&amp;P / 16 Nasdaq 100 / 20 gold (WTI gate, adopted 22 Dec 2026; flag treated as on before Jul 2003); Slowdown 100% 10Y (Nasdaq added 20 Dec 2026 as 20% of the equity sleeve). S&amp;P, Russell and Nasdaq each kept in thirds by their own 50/100/200-day trends and halved on their own volatility spikes; equity legs halved again while the HY spread is 75bp or more above its 2-month low (credit jump trigger, adopted 25 Dec 2026); 10Y, gold and WTI on 200-day trends; 5-day confirmation; trend-out to 10Y. Levered view = cash + 2.1 × (strategy − cash). Not investment advice.
+      Backtest from 1987 with the live rules. Growth 32 S&amp;P / 32 Russell 2000 / 16 Nasdaq 100 / 20 gold (64 S&amp;P / 16 Nasdaq / 20 gold before the Russell has a year of history, Sep 2002); Inflation 24 S&amp;P / 24 XLU / 12 Nasdaq 100 / 20 gold / 20 WTI while the Inflation Compass flag is on (48 S&amp;P instead of 24/24 before XLU has a year of history, Dec 1999; XLU added 24 Dec 2026, sized by the S&amp;P's trend exposure), else 64 S&amp;P / 16 Nasdaq 100 / 20 gold (WTI gate, adopted 22 Dec 2026; flag treated as on before Jul 2003); Slowdown 100% 10Y (Nasdaq added 20 Dec 2026 as 20% of the equity sleeve). S&amp;P, Russell and Nasdaq each kept in thirds by their own 50/100/200-day trends and halved on their own volatility spikes; equity legs halved again while the HY spread is 75bp or more above its 2-month low (credit jump trigger, adopted 25 Dec 2026), with both halvings lifted while the HY spread is 50bp or more below its 3-month high (healing release, 25 Dec 2026); 10Y, gold and WTI on 200-day trends; 5-day confirmation; trend-out to 10Y. Levered view = cash + 2.1 × (strategy − cash). Not investment advice.
       <p><b>Data sources.</b> Dates are US trading days and times are US Eastern (ET).</p>
       <ul class="sources">
         <li>S&amp;P 500: CME E-mini S&amp;P 500 futures, front month (ES=F), daily close via Yahoo Finance.</li>

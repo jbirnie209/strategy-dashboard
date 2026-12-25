@@ -105,8 +105,8 @@ def test_xlu_follows_sp_exposure_and_waits_for_history():
 def test_credit_jump_trigger_check_figures():
     """Credit jump trigger (adopted 25 Dec 2026). Research engine v28 (price-only, research Compass signal):
     19.34% / 0.85 / -29.31 -> 19.54% / 0.87 / -23.32 from 1987; Jul 2003 Sharpe 0.92 -> 0.94, maxDD -24.2 -> -22.1."""
-    assert figures(M.LIVE_ALLOC, '1987-01-02', gated=True) == (19.71, 0.88, -23.32, 11.21)
-    assert figures(M.LIVE_ALLOC, '2003-07-01', gated=True)[:3] == (19.46, 0.96, -22.07)
+    assert figures(M.LIVE_ALLOC, '1987-01-02', gated=True, **M.LIVE_PRE_HEAL) == (19.71, 0.88, -23.32, 11.21)
+    assert figures(M.LIVE_ALLOC, '2003-07-01', gated=True, **M.LIVE_PRE_HEAL)[:3] == (19.46, 0.96, -22.07)
 
 
 def test_credit_jump_trigger_halves_equities_and_stacks():
@@ -119,9 +119,34 @@ def test_credit_jump_trigger_halves_equities_and_stacks():
     lag = d.hy.shift(1)
     assert np.allclose(gap[50:], (lag - lag.rolling(42, min_periods=1).min()).values[50:])   # previous day's HY only
     a = M.live(d, base, **M.LIVE_PRE_HYTRIG)
-    b = M.live(d, base)
+    b = M.live(d, base, **M.LIVE_PRE_HEAL)
     for leg in ('spx', 'r2k', 'ndx', 'xlu'):
         assert np.allclose(b['e_' + leg], a['e_' + leg] * np.where(on, .5, 1))
     both = on & a.spx_spike.values & (a.e_spx.values > 0)
     assert both.any() and np.allclose(b.e_spx[both], a.e_spx[both] / 2)                       # stacks: 25% of trend size
     assert np.allclose(b.e_gold, a.e_gold) and np.allclose(b.e_wti, a.e_wti)                  # other legs unaffected
+
+
+def test_healing_release_check_figures():
+    """Credit healing release (adopted 25 Dec 2026). Research engine v28 heal.py mode D: 19.54% / 0.87 / -23.32 ->
+    20.09% / 0.89 / -23.32 from 1987."""
+    assert figures(M.LIVE_ALLOC, '1987-01-02', gated=True) == (20.27, 0.9, -23.32, 11.46)
+    assert figures(M.LIVE_ALLOC, '2003-07-01', gated=True)[:3] == (19.93, 0.97, -22.44)
+
+
+def test_healing_release_lifts_both_halvings():
+    import numpy as np
+    daily = pd.read_csv(DATA / 'daily.csv', parse_dates=['date'])
+    d = M.prepare(daily[daily.date <= '2026-12-18'])
+    M.add_xlu(d, DATA / 'compass.csv')
+    base = M.run(d, **M.REC)
+    hl, gap, high = M.hy_heal(d)
+    lag = d.hy.shift(1)
+    assert np.allclose(gap[70:], (lag.rolling(63, min_periods=1).max() - lag).values[70:])
+    pre, a = M.live(d, base, **M.LIVE_PRE_HEAL), M.live(d, base)
+    for leg in ('spx', 'r2k', 'ndx'):
+        trend = sum(a[f'{leg}_up{n}'].astype(float) for n in M.SPX_MAS) / 3
+        assert np.allclose(a['e_' + leg][hl], trend[hl])                 # healing: trend sizing only
+        assert np.allclose(a['e_' + leg][~hl], pre['e_' + leg][~hl])     # otherwise unchanged
+    assert (hl & pre.spx_spike.values & (pre.e_spx.values > 0)).any()
+    assert np.allclose(a.e_xlu, a.e_spx)

@@ -15,6 +15,9 @@ VOL_SPIKE = (10, 252, 2.0)      # ... halved when 10d realised vol > 2 x 1y real
 # credit jump trigger (adopted 25 Dec 2026): equity legs halved again while the previous day's HY spread is
 # >= 0.75 above its low of the last 42 rows; stacks with the vol halving
 HY_TRIG = dict(window=42, jump=0.75, factor=0.5)
+# credit healing release (adopted 25 Dec 2026): while the previous day's HY spread is >= 0.50 below its high of the
+# last 63 rows, neither equity halving (vol spike, credit jump) applies
+HY_HEAL = dict(window=63, drop=0.50)
 LIVE_ASSETS = ['spx', 'r2k', 'ndx', 'xlu', 'ty', 'gold', 'wti']   # xlu = utilities ETF, sized by the S&P's trend
 EQ_LEGS = ('spx', 'r2k', 'ndx')  # equity legs sized by 'A + B' on their own prices
 # Nasdaq 100 = 20% of the equity sleeve in Growth and Inflation, pro rata (adopted 20 Dec 2026)
@@ -30,7 +33,8 @@ GROWTH_NO_R2K = {'spx': .64, 'ndx': .16, 'gold': .2}   # Growth before the Russe
 # WTI gate (adopted 22 Dec 2026): in Inflation, WTI is held only while the Inflation Compass flag is on;
 # with the flag off its 20% goes to the equities pro rata. Flag missing (before Jul 2003) = on.
 INFL_NO_WTI = {'spx': .64, 'ndx': .16, 'gold': .2}
-LIVE_PRE_HYTRIG = dict(hy_trig=False)                  # live() keyword for the rule before the credit jump trigger
+LIVE_PRE_HYTRIG = dict(hy_trig=False, heal=False)      # live() keywords for the rule before the credit jump trigger
+LIVE_PRE_HEAL = dict(heal=False)                       # ... and before the healing release
 LIVE_ALLOC_PRE_GATE = LIVE_ALLOC_PRE_XLU               # same mixes, run without the gate, for comparison
 LIVE_ALLOC_V6 = {'Growth': {'spx': .4, 'r2k': .4, 'gold': .2}, 'Inflation': {'spx': .6, 'gold': .2, 'wti': .2},
                  'Slowdown': {'ty': 1.0}}            # rule before 20 Dec 2026, for comparison
@@ -182,6 +186,15 @@ def hy_trigger(d, window=HY_TRIG['window'], jump=HY_TRIG['jump']):
     return np.nan_to_num(gap) >= jump - 1e-9, gap, low.values
 
 
+def hy_heal(d, window=HY_HEAL['window'], drop=HY_HEAL['drop']):
+    """Credit healing release per row: previous day's HY spread at least `drop` below its high over the last `window`
+    rows. Returns (on, gap, high) arrays."""
+    lag = d['hy'].shift(1)
+    high = lag.rolling(window, min_periods=1).max()
+    gap = (high - lag).values
+    return np.nan_to_num(gap) >= drop - 1e-9, gap, high.values
+
+
 def add_xlu(d, path):
     """Add XLU to an engine frame (columns xlu, r_xlu) from data/compass.csv. The live leg is held via XAU futures, so
     it uses XLU_PX (Yahoo split-adjusted close, price only, like the other futures legs); before that column exists,
@@ -199,12 +212,12 @@ def add_xlu(d, path):
     return d
 
 
-def live(d, base, alloc=LIVE_ALLOC, ma_confirm=5, no_r2k=None, gate=None, hy_trig=True):
+def live(d, base, alloc=LIVE_ALLOC, ma_confirm=5, no_r2k=None, gate=None, hy_trig=True, heal=True):
     """Live rule on the regimes of `base` (a run() result). S&P and Russell sized by ab_exposure; gold, WTI and
     10Y keep the 200d confirmed flag. Removed weight parks in the 10Y if its flag is on, else cash.
     gate: Compass inflation flag per row (True/False, NaN = missing = on); where it is off, Inflation uses INFL_NO_WTI.
     None = no gate (pre-gate rule). hy_trig: credit jump trigger halves the equity legs (False = LIVE_PRE_HYTRIG,
-    the rule before 25 Dec 2026). Same maths as the asset study's multi.run."""
+    the rule before 25 Dec 2026). heal: credit healing release lifts both halvings (False = LIVE_PRE_HEAL). Same maths as the asset study's multi.run."""
     A = LIVE_ASSETS
     X, extra = {}, {}
     no_r2k = no_r2k or (GROWTH_NO_R2K if 'ndx' in alloc['Growth'] else GROWTH_NO_R2K_V6)
@@ -213,8 +226,10 @@ def live(d, base, alloc=LIVE_ALLOC, ma_confirm=5, no_r2k=None, gate=None, hy_tri
         X[a] = e
         extra[a] = dict(fl=fl, vol10=v_s, vol252=v_l, spike=spike)
     trig = hy_trigger(d)[0] if hy_trig else np.zeros(len(d), bool)
-    for a in EQ_LEGS:                                # credit jump: equity legs halved (stacks with the vol halving)
-        X[a] = X[a] * np.where(trig, HY_TRIG['factor'], 1.0)
+    hl = hy_heal(d)[0] if heal else np.zeros(len(d), bool)
+    for a in EQ_LEGS:                                # credit jump: equity legs halved (stacks with the vol halving) ...
+        trend_only = sum(extra[a]['fl'].values()) / len(SPX_MAS)
+        X[a] = np.where(hl, trend_only, X[a] * np.where(trig, HY_TRIG['factor'], 1.0))   # ... unless credit is healing
     X['xlu'] = X['spx']                              # XLU follows the S&P's exposure
     X['ty'] = base['up_ty'].values.astype(float)
     X['gold'] = base['up_gold'].values.astype(float)
@@ -258,6 +273,7 @@ def live(d, base, alloc=LIVE_ALLOC, ma_confirm=5, no_r2k=None, gate=None, hy_tri
     res['up_wti'] = X['wti'].astype(bool)
     res['gate'] = g_on
     res['hy_trig'] = trig
+    res['hy_heal'] = hl
     return res
 
 

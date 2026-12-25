@@ -214,6 +214,12 @@ function renderHyTrig() {
     tile("HY spread (previous day)", h.hy.toFixed(2) + "%", "ICE BofA US HY OAS"),
     tile("2-month low", h.low.toFixed(2) + "%", `lowest of the last ${h.window} days`),
     tile("Gap vs 75bp", `${Math.round(h.gap * 100)}bp`, h.on ? "at or above: trigger on" : "below: trigger off", h.on));
+  const e = h.heal;
+  if (e) {
+    $("hyHealLine").textContent = `Healing release ${e.on ? "on" : "off"}: HY ${Math.round(e.gap * 100)}bp below its 3-month high of ${e.high.toFixed(2)}% (needs ${Math.round(e.drop * 100)}bp).`
+      + (e.overrides ? " Both equity halvings are released." : e.on ? " No halving is active, so nothing to release." : " While on, neither the volatility nor the credit halving applies.");
+    $("hyHealLine").style.color = e.on ? C.reg[0] : "";
+  }
   $("hyGapNow").textContent = `${Math.round(h.gap * 100)}bp vs ${Math.round(h.jump * 100)}bp`;
   const i0 = firstIndex(S.t, startFor(state.hyt, D.pulse.asof));
   const t = S.t.slice(i0);
@@ -310,7 +316,7 @@ function renderPulse() {
     const k = ASSET_KEYS[i];
     const tr = k ? trend[k] : null;
     const eq = p.risk.eq[k];
-    const note = eq ? `${Object.values(eq.trend).filter(Boolean).length}/3 trends${eq.spike ? " · vol spike, halved" : ""}${p.hytrig && p.hytrig.on ? " · credit trigger, halved" : ""} · keep ${pct(eq.e, 0)}`
+    const note = eq ? `${Object.values(eq.trend).filter(Boolean).length}/3 trends${eq.spike ? " · vol spike, halved" : ""}${p.hytrig && p.hytrig.heal && p.hytrig.heal.overrides ? " · halvings released (credit healing)" : p.hytrig && p.hytrig.on ? " · credit trigger, halved" : ""} · keep ${pct(eq.e, 0)}`
       : k === "xlu" ? `follows S&P trend · keep ${pct(p.risk.eq.spx.e, 0)}`
       : tr ? (tr.confirmed_up ? "↑ in trend (200d)" : "↓ below trend (200d)")
         + (k === "wti" && p.gate && !p.gate.on && p.regime === "Inflation" ? " · inflation gate off" : "") : `T-bill ${p.tbill.toFixed(2)}%`;

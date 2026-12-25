@@ -69,6 +69,11 @@ def main():
               'low': round(float(hy_low[-1]), 3), 'gap': round(float(hy_gap[-1]), 3), 'jump': M.HY_TRIG['jump'],
               'window': M.HY_TRIG['window'], 'obs': hy_obs.strftime('%Y-%m-%d'),
               'provisional': bool(hy_obs < d.date.iloc[-2])}   # previous day's HY not yet published
+    hl_on, hl_gap, hl_high = M.hy_heal(d)
+    halving = bool(hy_on[-1]) or any(bool(res[a + '_spike'].iloc[-1]) for a in M.EQ_LEGS)
+    hytrig['heal'] = {'on': bool(hl_on[-1]), 'high': round(float(hl_high[-1]), 3), 'gap': round(float(hl_gap[-1]), 3),
+                      'drop': M.HY_HEAL['drop'], 'window': M.HY_HEAL['window'],
+                      'overrides': bool(hl_on[-1]) and halving}   # a halving would apply but is released
     F = M.features(d, res, fred)
     P = M.regime_probs(F, pd.Series(res.regime.values, index=res.date), start='1980-01-01')
 
@@ -120,7 +125,7 @@ def main():
         'hy': rnd(dd.hy[k], 3), 'hy_med': rnd(full.hy_thr[k], 3),
         'slope': rnd(dd.slope[k], 3), 'sl_med': rnd(full.sl_thr[k], 3),
         'z_hy': rnd(z_hy[m][k], 3), 'z_sl': rnd(z_sl[m][k], 3),
-        'hy_gap': rnd(hy_gap[m][k], 3), 'hy_trig': [int(x) for x in full.hy_trig.values[k]],
+        'hy_gap': rnd(hy_gap[m][k], 3), 'hy_heal_gap': rnd(M.hy_heal(d)[1][m][k], 3), 'hy_trig': [int(x) for x in full.hy_trig.values[k]],
     }
     if gflag is not None:                      # inflation gate inputs (Compass): breakeven, 60d-ago value, basket
         series['be'] = rnd(gbe[m].values[k], 3)

@@ -111,6 +111,20 @@ def build(d, res, fred, asof, prov=None):
                                + f"HY {lag.iloc[-1]:.2f} vs low {low:.2f}, gap {gap:.0f}bp"
                                + (', equities halved' if on else '') + (' (provisional, HY not yet published)' if prov_hy else '')})
 
+    # 6a2. credit healing release (HY >= 50bp below its 3-month high lifts both halvings)
+    if 'hy_heal' in res:
+        on, was = bool(L.hy_heal), bool(P.hy_heal)
+        lag = d.hy.shift(1)
+        high = lag.rolling(M.HY_HEAL['window'], min_periods=1).max().iloc[-1]
+        gap = (high - lag.iloc[-1]) * 100
+        halv = bool(L.hy_trig) or any(bool(L[a + '_spike']) for a in M.EQ_LEGS)
+        bites = on != was and (halv or any(bool(P[a + '_spike']) for a in M.EQ_LEGS) or bool(P.hy_trig))
+        rows.append({'check': 'Credit healing release (HY ≥ 50bp below 3-month high)', 'yes': on or on != was,
+                     'attention': bites,
+                     'detail': (f"{'Switched on' if on else 'Switched off'} today: " if on != was else ('On: ' if on else 'Off: '))
+                               + f"HY {lag.iloc[-1]:.2f} vs high {high:.2f}, {gap:.0f}bp below"
+                               + (', halvings released' if on and halv else '')})
+
     # 6b. WTI gate (Compass inflation flag): matters for the targets only in Inflation
     if 'gate' in res:
         g_now, g_prev = bool(L.gate), bool(P.gate)

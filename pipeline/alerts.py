@@ -51,6 +51,11 @@ def main(prev_path, new_path, out_path):
         title = title or f"Credit jump trigger {'on' if hn['on'] else 'off'}"
         items.append(f"HY spread {hn['hy']:.2f} vs 2-month low {hn['low']:.2f} (gap {hn['gap'] * 100:.0f}bp vs 75bp): "
                      + ('**equity legs halved**.' if hn['on'] else 'trigger off, equity legs back to their trend sizing.'))
+    en, eo = hn.get('heal') or {}, ho.get('heal') or {}
+    if 'on' in en and 'on' in eo and en['on'] != eo['on'] and not hn.get('provisional') and (en.get('overrides') or eo.get('overrides')):
+        title = title or f"Credit healing release {'on' if en['on'] else 'off'}"
+        items.append(f"HY spread {hn['hy']:.2f} is {en['gap'] * 100:.0f}bp below its 3-month high {en['high']:.2f}: "
+                     + ('**equity halvings released**.' if en['on'] else 'release off, equity halvings apply again.'))
     gn, go = new.get('gate') or {}, old.get('gate') or {}
     if 'on' in gn and 'on' in go and gn['on'] != go['on'] and new['regime'] == 'Inflation':
         title = title or f"Inflation gate {'on' if gn['on'] else 'off'}"
