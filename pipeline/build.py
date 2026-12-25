@@ -58,6 +58,17 @@ def main():
     res = M.live(d, base, gate=gflag)          # live rule: 6 legs, equities sized by 'A + B', WTI gated in Inflation
     prev = M.live(d, base, M.ALLOC_3)          # previous 3-asset rule, for comparison
     z_hy, z_sl, dep = M.depth(d, res)
+    hy_on, hy_gap, hy_low = M.hy_trigger(d)
+    hy_obs = fred['BAMLH0A0HYM2'].index.max() if 'BAMLH0A0HYM2' in fred else d.date.iloc[-1]
+    hy_since = None
+    for i in range(len(hy_on) - 1, 0, -1):
+        if hy_on[i - 1] != hy_on[-1]:
+            hy_since = d.date.iloc[i].strftime('%Y-%m-%d')
+            break
+    hytrig = {'on': bool(hy_on[-1]), 'since': hy_since, 'hy': round(float(d.hy.iloc[-2]), 3),
+              'low': round(float(hy_low[-1]), 3), 'gap': round(float(hy_gap[-1]), 3), 'jump': M.HY_TRIG['jump'],
+              'window': M.HY_TRIG['window'], 'obs': hy_obs.strftime('%Y-%m-%d'),
+              'provisional': bool(hy_obs < d.date.iloc[-2])}   # previous day's HY not yet published
     F = M.features(d, res, fred)
     P = M.regime_probs(F, pd.Series(res.regime.values, index=res.date), start='1980-01-01')
 
@@ -109,6 +120,7 @@ def main():
         'hy': rnd(dd.hy[k], 3), 'hy_med': rnd(full.hy_thr[k], 3),
         'slope': rnd(dd.slope[k], 3), 'sl_med': rnd(full.sl_thr[k], 3),
         'z_hy': rnd(z_hy[m][k], 3), 'z_sl': rnd(z_sl[m][k], 3),
+        'hy_gap': rnd(hy_gap[m][k], 3), 'hy_trig': [int(x) for x in full.hy_trig.values[k]],
     }
     if gflag is not None:                      # inflation gate inputs (Compass): breakeven, 60d-ago value, basket
         series['be'] = rnd(gbe[m].values[k], 3)
@@ -215,6 +227,7 @@ def main():
         'blend': [round(float(x), 3) for x in blend],
         'target': [float(L['tw_' + a]) for a in M.LIVE_ASSETS] + [float(L.tw_cash)],
         'alloc': M.LIVE_ALLOC, 'alloc_infl_off': M.INFL_NO_WTI,
+        'hytrig': hytrig,
         'gate': gate_pulse(d, gflag, gsig, gbe, gprov, fred),
         'tbill': round(float(d.tbill.iloc[-1]), 2), 'rebalance_today': bool(wchanges and wchanges[0]['d'] == last.strftime('%Y-%m-%d')),
         'last_change': wchanges[0]['d'] if wchanges else None,

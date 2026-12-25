@@ -97,6 +97,20 @@ def build(d, res, fred, asof, prov=None):
                  'detail': '; '.join(spikes) if spikes else
                            ', '.join(f"{NAMES[a]} {L[a + '_vol10'] / L[a + '_vol252']:.1f}x" for a in M.EQ_LEGS)})
 
+    # 6a. credit jump trigger (HY spread >= 0.75 above its 2-month low halves the equity legs)
+    if 'hy_trig' in res:
+        on, was = bool(L.hy_trig), bool(P.hy_trig)
+        lag = d.hy.shift(1)
+        low = lag.rolling(M.HY_TRIG['window'], min_periods=1).min().iloc[-1]
+        gap = (lag.iloc[-1] - low) * 100
+        hy_obs = fred['BAMLH0A0HYM2'].index.max() if 'BAMLH0A0HYM2' in fred else res.date.iloc[-1]
+        prov_hy = hy_obs < res.date.iloc[-2]
+        rows.append({'check': 'Credit jump trigger (HY ≥ 75bp over 2-month low)', 'yes': on or on != was,
+                     'attention': on != was and not prov_hy,
+                     'detail': (f"{'Switched on' if on else 'Switched off'} today: " if on != was else ('On: ' if on else 'Off: '))
+                               + f"HY {lag.iloc[-1]:.2f} vs low {low:.2f}, gap {gap:.0f}bp"
+                               + (', equities halved' if on else '') + (' (provisional, HY not yet published)' if prov_hy else '')})
+
     # 6b. WTI gate (Compass inflation flag): matters for the targets only in Inflation
     if 'gate' in res:
         g_now, g_prev = bool(L.gate), bool(P.gate)

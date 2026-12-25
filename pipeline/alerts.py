@@ -3,8 +3,8 @@
 Usage: python alerts.py prev.json new.json out.md
 Writes out.md (first line = title) only when something changed; prints the title.
 Notable: confirmed regime change, a new raw regime signal starting its confirmation count,
-a change in target allocation, an equity volatility spike starting or ending, the WTI gate flipping while in
-Inflation (a flip in other regimes changes nothing and is not alerted).
+a change in target allocation, an equity volatility spike starting or ending, the credit jump trigger switching on/off (final data only),
+the WTI gate flipping while in Inflation (a flip in other regimes changes nothing and is not alerted).
 """
 import json, sys
 
@@ -46,6 +46,11 @@ def main(prev_path, new_path, out_path):
         title = title or 'Allocation change'
         items.append(f"**Target allocation:** {mix(new['target'])} (was {mix(old['target'])}). "
                      f"Trades at the next close.")
+    hn, ho = new.get('hytrig') or {}, old.get('hytrig') or {}
+    if 'on' in hn and 'on' in ho and hn['on'] != ho['on'] and not hn.get('provisional'):
+        title = title or f"Credit jump trigger {'on' if hn['on'] else 'off'}"
+        items.append(f"HY spread {hn['hy']:.2f} vs 2-month low {hn['low']:.2f} (gap {hn['gap'] * 100:.0f}bp vs 75bp): "
+                     + ('**equity legs halved**.' if hn['on'] else 'trigger off, equity legs back to their trend sizing.'))
     gn, go = new.get('gate') or {}, old.get('gate') or {}
     if 'on' in gn and 'on' in go and gn['on'] != go['on'] and new['regime'] == 'Inflation':
         title = title or f"Inflation gate {'on' if gn['on'] else 'off'}"

@@ -50,7 +50,7 @@ const el = (tag, attrs = {}, ...kids) => {
 
 let D = null;
 const charts = {};
-const state = { perf: "1Y", ind: "1Y", gate: "1Y", asset: "1Y", risk: "1Y", eq: "spx", eqName: "S&P", lev: "1x", macro: null, openAsset: null };
+const state = { perf: "1Y", ind: "1Y", gate: "1Y", hyt: "1Y", asset: "1Y", risk: "1Y", eq: "spx", eqName: "S&P", lev: "1x", macro: null, openAsset: null };
 const levKey = () => state.lev === "1x" ? "strat" : "lev";
 
 Chart.defaults.font.family = "Inter, system-ui, sans-serif";
@@ -196,6 +196,33 @@ function renderMap() {
 }
 let mapRO;
 
+// ---------- credit jump trigger ----------
+function renderHyTrig() {
+  const h = D.pulse.hytrig, S = D.series;
+  if (!h || !S.hy_gap) { $("hyCard").hidden = true; return; }
+  $("hyTrigAsOf").textContent = `HY to ${fmtDate(h.obs)}`;
+  $("hyTrigName").textContent = h.on ? "On" : "Off";
+  $("hyTrigName").style.color = h.on ? C.neg : C.muted;
+  $("hyTrigSince").textContent = h.since ? `since ${fmtDate(h.since)}` : "";
+  $("hyTrigWhat").textContent = h.on ? "Equity legs (S&P, Russell, Nasdaq, XLU) at half their trend sizing, on top of any volatility halving."
+    : `Equity legs at their normal trend sizing. It switches on if the HY spread rises ${Math.max(0, Math.round((h.jump - h.gap) * 100))}bp more from here.`;
+  $("hyTrigProv").hidden = !h.provisional;
+  if (h.provisional) $("hyTrigProv").textContent = "Yesterday's HY spread isn't published yet (FRED posts it the next morning), so today's reading is provisional and won't alert.";
+  const tile = (label, v, cmp, hot) => el("div", { class: "tile" }, el("div", { class: "muted xs" }, label),
+    el("div", { class: "v", style: hot ? `color:${C.neg}` : "" }, v), el("div", { class: "cmp" }, cmp));
+  $("hyTrigTiles").replaceChildren(
+    tile("HY spread (previous day)", h.hy.toFixed(2) + "%", "ICE BofA US HY OAS"),
+    tile("2-month low", h.low.toFixed(2) + "%", `lowest of the last ${h.window} days`),
+    tile("Gap vs 75bp", `${Math.round(h.gap * 100)}bp`, h.on ? "at or above: trigger on" : "below: trigger off", h.on));
+  $("hyGapNow").textContent = `${Math.round(h.gap * 100)}bp vs ${Math.round(h.jump * 100)}bp`;
+  const i0 = firstIndex(S.t, startFor(state.hyt, D.pulse.asof));
+  const t = S.t.slice(i0);
+  draw("hyGapChart", { type: "line", data: { datasets: [
+    line("75bp trigger", t.map(x => ({ x, y: h.jump * 100 })), C.neg, { borderDash: [5, 4], borderWidth: 1 }),
+    line("Gap over 2-month low", pts(t, S.hy_gap.slice(i0).map(v => v == null ? null : v * 100)), C.text, { borderWidth: 1.6 })
+  ] }, options: baseOpts({ ymin: 0, yfmt: v => Math.round(+v) + "bp" }) });
+}
+
 // ---------- WTI gate (Compass inflation flag) ----------
 function renderGate() {
   const g = D.pulse.gate, S = D.series;
@@ -283,7 +310,7 @@ function renderPulse() {
     const k = ASSET_KEYS[i];
     const tr = k ? trend[k] : null;
     const eq = p.risk.eq[k];
-    const note = eq ? `${Object.values(eq.trend).filter(Boolean).length}/3 trends${eq.spike ? " · vol spike, halved" : ""} · keep ${pct(eq.e, 0)}`
+    const note = eq ? `${Object.values(eq.trend).filter(Boolean).length}/3 trends${eq.spike ? " · vol spike, halved" : ""}${p.hytrig && p.hytrig.on ? " · credit trigger, halved" : ""} · keep ${pct(eq.e, 0)}`
       : k === "xlu" ? `follows S&P trend · keep ${pct(p.risk.eq.spx.e, 0)}`
       : tr ? (tr.confirmed_up ? "↑ in trend (200d)" : "↓ below trend (200d)")
         + (k === "wti" && p.gate && !p.gate.on && p.regime === "Inflation" ? " · inflation gate off" : "") : `T-bill ${p.tbill.toFixed(2)}%`;
@@ -586,6 +613,8 @@ async function load() {
   renderTables();
   renderRisk();
   renderIndicators();
+  pills("hyTrigPills", IND_RANGES, "hyt", renderHyTrig);
+  renderHyTrig();
   pills("gatePills", IND_RANGES, "gate", renderGate);
   renderGate();
   renderMap();
@@ -654,7 +683,7 @@ window.redrawAll = () => {
   readColors();
   if (meta) meta.setAttribute("content", css("--bg"));
   if (!D) return;
-  renderPulse(); renderPerf(); renderTables(); renderRisk(); renderIndicators(); renderGate(); renderMap(); renderAssets(); renderChecklist();
+  renderPulse(); renderPerf(); renderTables(); renderRisk(); renderIndicators(); renderHyTrig(); renderGate(); renderMap(); renderAssets(); renderChecklist();
 };
 const cBtn = el("button", { class: "themeBtn", type: "button" }, "Customise colours and layout");
 cBtn.addEventListener("click", () => window.openCustomise());

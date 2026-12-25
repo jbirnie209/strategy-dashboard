@@ -12,6 +12,9 @@ BASE_ALLOC = {'Growth': (0.8, 0.0, 0.2), 'Inflation': (0.6, 0.0, 0.4), 'Slowdown
 REC = dict(ma_len=200, ma_confirm=5, regime_confirm=5, trend_out='10y')
 SPX_MAS = (50, 100, 200)        # live rule 'A + B': S&P exposure = share of these confirmed trends ...
 VOL_SPIKE = (10, 252, 2.0)      # ... halved when 10d realised vol > 2 x 1y realised vol (same day)
+# credit jump trigger (adopted 25 Dec 2026): equity legs halved again while the previous day's HY spread is
+# >= 0.75 above its low of the last 42 rows; stacks with the vol halving
+HY_TRIG = dict(window=42, jump=0.75, factor=0.5)
 LIVE_ASSETS = ['spx', 'r2k', 'ndx', 'xlu', 'ty', 'gold', 'wti']   # xlu = utilities ETF, sized by the S&P's trend
 EQ_LEGS = ('spx', 'r2k', 'ndx')  # equity legs sized by 'A + B' on their own prices
 # Nasdaq 100 = 20% of the equity sleeve in Growth and Inflation, pro rata (adopted 20 Dec 2026)
@@ -27,6 +30,7 @@ GROWTH_NO_R2K = {'spx': .64, 'ndx': .16, 'gold': .2}   # Growth before the Russe
 # WTI gate (adopted 22 Dec 2026): in Inflation, WTI is held only while the Inflation Compass flag is on;
 # with the flag off its 20% goes to the equities pro rata. Flag missing (before Jul 2003) = on.
 INFL_NO_WTI = {'spx': .64, 'ndx': .16, 'gold': .2}
+LIVE_PRE_HYTRIG = dict(hy_trig=False)                  # live() keyword for the rule before the credit jump trigger
 LIVE_ALLOC_PRE_GATE = LIVE_ALLOC_PRE_XLU               # same mixes, run without the gate, for comparison
 LIVE_ALLOC_V6 = {'Growth': {'spx': .4, 'r2k': .4, 'gold': .2}, 'Inflation': {'spx': .6, 'gold': .2, 'wti': .2},
                  'Slowdown': {'ty': 1.0}}            # rule before 20 Dec 2026, for comparison
@@ -169,6 +173,15 @@ def ab_exposure(price, ret, ma_confirm=5):
     return sum(fl.values()) / len(SPX_MAS) * np.where(spike, 0.5, 1), fl, v_s, v_l, spike
 
 
+def hy_trigger(d, window=HY_TRIG['window'], jump=HY_TRIG['jump']):
+    """Credit jump trigger per row: previous day's HY spread minus its low over the last `window` rows >= jump.
+    Returns (on, gap, low) arrays."""
+    lag = d['hy'].shift(1)
+    low = lag.rolling(window, min_periods=1).min()
+    gap = (lag - low).values
+    return np.nan_to_num(gap) >= jump - 1e-9, gap, low.values
+
+
 def add_xlu(d, path):
     """Add XLU to an engine frame (columns xlu, r_xlu) from data/compass.csv. The live leg is held via XAU futures, so
     it uses XLU_PX (Yahoo split-adjusted close, price only, like the other futures legs); before that column exists,
@@ -186,11 +199,12 @@ def add_xlu(d, path):
     return d
 
 
-def live(d, base, alloc=LIVE_ALLOC, ma_confirm=5, no_r2k=None, gate=None):
+def live(d, base, alloc=LIVE_ALLOC, ma_confirm=5, no_r2k=None, gate=None, hy_trig=True):
     """Live rule on the regimes of `base` (a run() result). S&P and Russell sized by ab_exposure; gold, WTI and
     10Y keep the 200d confirmed flag. Removed weight parks in the 10Y if its flag is on, else cash.
     gate: Compass inflation flag per row (True/False, NaN = missing = on); where it is off, Inflation uses INFL_NO_WTI.
-    None = no gate (pre-gate rule). Same maths as the asset study's multi.run."""
+    None = no gate (pre-gate rule). hy_trig: credit jump trigger halves the equity legs (False = LIVE_PRE_HYTRIG,
+    the rule before 25 Dec 2026). Same maths as the asset study's multi.run."""
     A = LIVE_ASSETS
     X, extra = {}, {}
     no_r2k = no_r2k or (GROWTH_NO_R2K if 'ndx' in alloc['Growth'] else GROWTH_NO_R2K_V6)
@@ -198,6 +212,9 @@ def live(d, base, alloc=LIVE_ALLOC, ma_confirm=5, no_r2k=None, gate=None):
         e, fl, v_s, v_l, spike = ab_exposure(d[a], d['r_' + a], ma_confirm)
         X[a] = e
         extra[a] = dict(fl=fl, vol10=v_s, vol252=v_l, spike=spike)
+    trig = hy_trigger(d)[0] if hy_trig else np.zeros(len(d), bool)
+    for a in EQ_LEGS:                                # credit jump: equity legs halved (stacks with the vol halving)
+        X[a] = X[a] * np.where(trig, HY_TRIG['factor'], 1.0)
     X['xlu'] = X['spx']                              # XLU follows the S&P's exposure
     X['ty'] = base['up_ty'].values.astype(float)
     X['gold'] = base['up_gold'].values.astype(float)
@@ -240,6 +257,7 @@ def live(d, base, alloc=LIVE_ALLOC, ma_confirm=5, no_r2k=None, gate=None):
             res[f'{a}_{f}'] = extra[a][f]
     res['up_wti'] = X['wti'].astype(bool)
     res['gate'] = g_on
+    res['hy_trig'] = trig
     return res
 
 

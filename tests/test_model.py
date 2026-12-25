@@ -16,11 +16,11 @@ def gate_flag(d):
     return compass.gate(d, fred)[0]
 
 
-def figures(alloc, start, gated=False):
+def figures(alloc, start, gated=False, **kw):
     daily = pd.read_csv(DATA / 'daily.csv', parse_dates=['date'])
     d = M.prepare(daily[daily.date <= '2026-12-18'])
     M.add_xlu(d, DATA / 'compass.csv')
-    r = M.live(d, M.run(d, **M.REC), alloc, gate=gate_flag(d) if gated else None)
+    r = M.live(d, M.run(d, **M.REC), alloc, gate=gate_flag(d) if gated else None, **kw)
     m = (r.date >= start).values
     dts = r.date[m].reset_index(drop=True)
     one = M.stats(r.ret[m].values, r.cash[m].values, dts)
@@ -37,20 +37,20 @@ def test_allocations_sum_to_one():
 
 
 def test_new_rule_check_figures():
-    assert figures(M.LIVE_ALLOC_PRE_XLU, '1987-01-02') == (18.35, 0.81, -29.31, 10.62)
-    assert figures(M.LIVE_ALLOC_PRE_XLU, '2003-01-02')[:3] == (17.62, 0.86, -22.44)
+    assert figures(M.LIVE_ALLOC_PRE_XLU, '1987-01-02', **M.LIVE_PRE_HYTRIG) == (18.35, 0.81, -29.31, 10.62)
+    assert figures(M.LIVE_ALLOC_PRE_XLU, '2003-01-02', **M.LIVE_PRE_HYTRIG)[:3] == (17.62, 0.86, -22.44)
 
 
 def test_previous_rule_unchanged():
-    assert figures(M.LIVE_ALLOC_V6, '1987-01-02') == (17.07, 0.76, -29.43, 10.03)
+    assert figures(M.LIVE_ALLOC_V6, '1987-01-02', **M.LIVE_PRE_HYTRIG) == (17.07, 0.76, -29.43, 10.03)
 
 
 def test_gated_rule_check_figures():
     """WTI gate (adopted 22 Dec 2026). Research engine v20/eng.py sim3 (research Compass signal, ~97.5% agreement):
     1987 on ~19.0-19.1% / 0.83; 2003-07 on ~18.3% / 0.88 / -24.2%. Locked to the dashboard's own Compass flag."""
-    assert figures(M.LIVE_ALLOC_PRE_XLU, '1987-01-02', gated=True) == (18.95, 0.83, -29.31, 10.9)
-    assert figures(M.LIVE_ALLOC_PRE_XLU, '2003-07-01', gated=True)[:3] == (18.27, 0.88, -24.23)
-    assert figures(M.LIVE_ALLOC_PRE_GATE, '2003-07-01')[:3] == (17.25, 0.84, -22.44)
+    assert figures(M.LIVE_ALLOC_PRE_XLU, '1987-01-02', gated=True, **M.LIVE_PRE_HYTRIG) == (18.95, 0.83, -29.31, 10.9)
+    assert figures(M.LIVE_ALLOC_PRE_XLU, '2003-07-01', gated=True, **M.LIVE_PRE_HYTRIG)[:3] == (18.27, 0.88, -24.23)
+    assert figures(M.LIVE_ALLOC_PRE_GATE, '2003-07-01', **M.LIVE_PRE_HYTRIG)[:3] == (17.25, 0.84, -22.44)
 
 
 def test_gate_off_in_inflation_drops_wti():
@@ -79,8 +79,8 @@ def test_xlu_rule_check_figures():
     """XLU in Inflation with the gate on (adopted 24 Dec 2026). Research engine v26 (research Compass signal):
     gate rule 19.05% -> 19.65% / 0.86 from 1987; 18.25 -> 19.26 / 0.93 from Jul 2003. Locked to the dashboard's flag,
     with XLU price only (XLU_PX: held via XAU futures, 24 Dec 2026); with dividends it was 19.69 / 0.86 and 19.53 / 0.95."""
-    assert figures(M.LIVE_ALLOC, '1987-01-02', gated=True) == (19.5, 0.86, -29.31, 11.13)
-    assert figures(M.LIVE_ALLOC, '2003-07-01', gated=True)[:3] == (19.19, 0.93, -24.23)
+    assert figures(M.LIVE_ALLOC, '1987-01-02', gated=True, **M.LIVE_PRE_HYTRIG) == (19.5, 0.86, -29.31, 11.13)
+    assert figures(M.LIVE_ALLOC, '2003-07-01', gated=True, **M.LIVE_PRE_HYTRIG)[:3] == (19.19, 0.93, -24.23)
 
 
 def test_xlu_follows_sp_exposure_and_waits_for_history():
@@ -91,7 +91,7 @@ def test_xlu_follows_sp_exposure_and_waits_for_history():
     base = M.run(d, **M.REC)
     base['regime'] = 'Inflation'
     base['up_ty'] = False
-    r = M.live(d, base, gate=np.ones(len(d)))
+    r = M.live(d, base, gate=np.ones(len(d)), **M.LIVE_PRE_HYTRIG)
     first = d.date[d.xlu.notna()].iloc[0]
     later = r.date > first + pd.Timedelta(days=400)
     assert np.allclose(r.tw_xlu[later], r.tw_spx[later]) and (r.tw_xlu[later] > 0).any()   # same slice, S&P exposure
@@ -100,3 +100,28 @@ def test_xlu_follows_sp_exposure_and_waits_for_history():
     assert np.allclose(r.tw_spx[early], .48 * r.e_spx[early])     # ... its slice stays in the S&P
     off = M.live(d, base, gate=np.zeros(len(d)))
     assert (off.tw_xlu == 0).all()                               # gate off: no XLU
+
+
+def test_credit_jump_trigger_check_figures():
+    """Credit jump trigger (adopted 25 Dec 2026). Research engine v28 (price-only, research Compass signal):
+    19.34% / 0.85 / -29.31 -> 19.54% / 0.87 / -23.32 from 1987; Jul 2003 Sharpe 0.92 -> 0.94, maxDD -24.2 -> -22.1."""
+    assert figures(M.LIVE_ALLOC, '1987-01-02', gated=True) == (19.71, 0.88, -23.32, 11.21)
+    assert figures(M.LIVE_ALLOC, '2003-07-01', gated=True)[:3] == (19.46, 0.96, -22.07)
+
+
+def test_credit_jump_trigger_halves_equities_and_stacks():
+    import numpy as np
+    daily = pd.read_csv(DATA / 'daily.csv', parse_dates=['date'])
+    d = M.prepare(daily[daily.date <= '2026-12-18'])
+    M.add_xlu(d, DATA / 'compass.csv')
+    base = M.run(d, **M.REC)
+    on, gap, low = M.hy_trigger(d)
+    lag = d.hy.shift(1)
+    assert np.allclose(gap[50:], (lag - lag.rolling(42, min_periods=1).min()).values[50:])   # previous day's HY only
+    a = M.live(d, base, **M.LIVE_PRE_HYTRIG)
+    b = M.live(d, base)
+    for leg in ('spx', 'r2k', 'ndx', 'xlu'):
+        assert np.allclose(b['e_' + leg], a['e_' + leg] * np.where(on, .5, 1))
+    both = on & a.spx_spike.values & (a.e_spx.values > 0)
+    assert both.any() and np.allclose(b.e_spx[both], a.e_spx[both] / 2)                       # stacks: 25% of trend size
+    assert np.allclose(b.e_gold, a.e_gold) and np.allclose(b.e_wti, a.e_wti)                  # other legs unaffected
