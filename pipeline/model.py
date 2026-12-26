@@ -46,7 +46,7 @@ SPX_DIV_YIELD = {1986: 3.5, 1987: 3.0, 1988: 3.6, 1989: 3.4, 1990: 3.6, 1991: 3.
                  2004: 1.7, 2005: 1.8, 2006: 1.8, 2007: 1.9, 2008: 2.5, 2009: 2.3, 2010: 1.9, 2011: 2.1, 2012: 2.2,
                  2013: 2.0, 2014: 1.9, 2015: 2.1, 2016: 2.1, 2017: 1.9, 2018: 2.0, 2019: 1.9, 2020: 1.7, 2021: 1.3,
                  2022: 1.6, 2023: 1.5, 2024: 1.3, 2025: 1.2, 2026: 1.2}
-LEVERAGE = 2.1                  # levered view: cash + 2.1 x (strategy - cash), matches S&P vol since 1987
+LEVERAGE = 2.0                  # levered view: cash + 2.0 x (strategy - cash), roughly S&P TR vol since 1987 (2.1 before 26 Dec 2026)
 PROB_COLS = ['hy_gap', 'slope_gap', 'slope_chg13', 'y1_chg26', 'sahm']   # best set from the Mahalanobis study
 SAHM_LAG_DAYS = 40                                                      # Sahm/UNRATE released ~5 weeks after month start
 

@@ -6,6 +6,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'pipeline')
 import model as M
 
 DATA = pathlib.Path(__file__).resolve().parents[1] / 'data'
+LIVE_2X_1987, LIVE_2X_2003 = (19.49, 0.9, -22.24, 11.46), (19.09, 0.97, -21.47)   # data to 18 Dec
 
 
 def gate_flag(d):
@@ -16,7 +17,8 @@ def gate_flag(d):
     return compass.gate(d, fred)[0]
 
 
-def figures(alloc, start, gated=False, **kw):
+def figures(alloc, start, gated=False, x=2.1, **kw):
+    """Levered at x (2.1 = the leverage when these rules were adopted; live leverage is M.LEVERAGE)."""
     daily = pd.read_csv(DATA / 'daily.csv', parse_dates=['date'])
     d = M.prepare(daily[daily.date <= '2026-12-18'])
     M.add_xlu(d, DATA / 'compass.csv')
@@ -24,7 +26,7 @@ def figures(alloc, start, gated=False, **kw):
     m = (r.date >= start).values
     dts = r.date[m].reset_index(drop=True)
     one = M.stats(r.ret[m].values, r.cash[m].values, dts)
-    lev = M.stats(M.lever(r.ret[m].values, r.cash[m].values), r.cash[m].values, dts)
+    lev = M.stats(M.lever(r.ret[m].values, r.cash[m].values, x), r.cash[m].values, dts)
     return round(lev['cagr'] * 100, 2), round(lev['sharpe'], 2), round(lev['maxdd'] * 100, 2), round(one['cagr'] * 100, 2)
 
 
@@ -150,3 +152,11 @@ def test_healing_release_lifts_both_halvings():
         assert np.allclose(a['e_' + leg][~hl], pre['e_' + leg][~hl])     # otherwise unchanged
     assert (hl & pre.spx_spike.values & (pre.e_spx.values > 0)).any()
     assert np.allclose(a.e_xlu, a.e_spx)
+
+
+def test_live_leverage_check_figures():
+    """Leverage 2.0x from 26 Dec 2026 (roughly S&P TR vol since 1987). Research thread, data to 24 Dec:
+    1987 on 19.49% / vol 18.28% / 0.90 / -22.2%; Jul 2003 on 19.08% / 0.97 / -21.5%."""
+    assert M.LEVERAGE == 2.0
+    assert figures(M.LIVE_ALLOC, '1987-01-02', gated=True, x=M.LEVERAGE) == LIVE_2X_1987
+    assert figures(M.LIVE_ALLOC, '2003-07-01', gated=True, x=M.LEVERAGE)[:3] == LIVE_2X_2003
