@@ -80,24 +80,14 @@
         </details>
       </section>
 
-      <section class="card wide" id="riskCard" data-card="Equity exposure and volatility">
-        <div class="row"><span class="lbl">Equity exposure and volatility</span><span class="muted xs" id="riskAsOf"></span></div>
+      <section class="card wide" id="riskCard" data-card="Equity exposure">
+        <div class="row"><span class="lbl">Equity exposure</span><span class="muted xs" id="riskAsOf"></span></div>
         <div class="tiles4" id="riskTiles" data-block="Exposure figures"></div>
         <div class="pills" id="riskPills"></div>
-        <div class="stack" data-block="Equity volatility chart">
-          <div class="pills" id="eqPills"></div>
-          <div class="row sub"><span id="volTitle">S&amp;P 10-day volatility vs spike trigger</span><span class="num xs" id="volNow"></span></div>
-          <div class="chartBox"><canvas id="volChart" aria-label="10-day realised volatility and the spike trigger at twice 1-year volatility" role="img"></canvas></div>
-          <p class="muted xxs">Exposure halves on any day the 10-day line closes above the trigger (2 × 1-year volatility).</p>
-        </div>
         <div class="stack" data-block="Equity exposure chart">
-          <div class="row sub"><span>Exposure kept</span><span class="muted xxs">thirds from 50/100/200d trends, halved on spikes</span></div>
+          <div class="row sub"><span>Exposure kept</span><span class="muted xxs">thirds from 50/100/200d trends, after any trigger halving</span></div>
           <div class="legend xs muted"><span><i class="sw" style="background:var(--a-spx)"></i>S&amp;P 500</span><span><i class="sw" style="background:var(--a-r2k)"></i>Russell 2000 (dashed)</span><span><i class="sw" style="background:var(--a-ndx)"></i>Nasdaq 100 (dotted)</span></div>
           <div class="chartBox short"><canvas id="expChart" aria-label="Share of S&amp;P, Russell and Nasdaq weight kept over time" role="img"></canvas></div>
-        </div>
-        <div class="stack" data-block="Realised vs target volatility">
-          <div class="row sub"><span>Strategy volatility at <span id="levX">2.0</span>x vs target</span><span class="num xs" id="rvNow"></span></div>
-          <div class="chartBox"><canvas id="rvChart" aria-label="Levered strategy 3-month realised volatility against the S&amp;P long-run volatility target" role="img"></canvas></div>
         </div>
       </section>
 
@@ -114,6 +104,11 @@
           <span><i class="sw" style="background:var(--growth)"></i>Growth</span>
           <span><i class="sw" style="background:var(--inflation)"></i>Inflation</span>
           <span><i class="sw" style="background:var(--slowdown)"></i>Slowdown</span>
+        </div>
+        <div class="stack" data-block="Realised vs target volatility">
+          <div class="tiles2" id="levTiles"></div>
+          <div class="row sub"><span>Strategy volatility at <span id="levX">2.0</span>x vs target</span><span class="num xs" id="rvNow"></span></div>
+          <div class="chartBox"><canvas id="rvChart" aria-label="Levered strategy 3-month realised volatility against the S&amp;P long-run volatility target" role="img"></canvas></div>
         </div>
         <div class="stack" data-block="Drawdown chart">
           <div class="sub">Drawdown</div>
@@ -149,15 +144,35 @@
           <div class="row sub"><span>Regime depth (z-scores)</span><span class="muted xxs">HY and slope vs median, in 10y SDs</span></div>
           <div class="chartBox"><canvas id="depthChart" aria-label="HY and slope z-scores" role="img"></canvas></div>
         </div>
-        <div class="pills" id="macroPills" data-block="Macro indicator buttons"><span class="lbl inline">Add</span></div>
-        <div id="macroBox" hidden>
-          <div class="row sub"><span id="macroTitle"></span><span class="num xs" id="macroNow"></span></div>
-          <div class="chartBox"><canvas id="macroChart" aria-label="Selected macro indicator" role="img"></canvas></div>
-        </div>
       </section>
 
-      <section class="card wide" id="hyCard" data-card="Credit jump trigger">
-        <div class="row"><span class="lbl">Credit jump trigger</span><span class="muted xs" id="hyTrigAsOf"></span></div>
+      <section class="card wide" id="mapCard" data-card="Regime history map">
+        <div class="row"><span class="lbl">Regime map since 1987</span><span class="muted xs">weekly · in 10y SDs from the median</span></div>
+        <svg id="mapSvg" class="mapSvg" role="img" aria-label="Weekly HY spread and slope readings since 1987, coloured by regime, with today's position"></svg>
+        <div class="legend xs muted"><span><i class="sw" style="background:var(--growth)"></i>Growth</span><span><i class="sw" style="background:var(--inflation)"></i>Inflation</span><span><i class="sw" style="background:var(--slowdown)"></i>Slowdown</span></div>
+        <p class="muted xs" id="mapNote"></p>
+      </section>
+
+      <section class="card wide secHead" id="trigHead" data-card="Triggers heading">
+        <span class="lbl">Triggers</span>
+        <p class="muted xs" id="trigSummary"></p>
+      </section>
+
+      <section class="card wide" id="volCard" data-card="Volatility trigger">
+        <div class="row"><span class="lbl">Volatility trigger</span><span class="muted xs" id="volAsOf"></span></div>
+        <div class="regimeLine"><span class="regimeName" id="volTrigName">—</span><span class="muted small" id="volTrigSub"></span></div>
+        <div class="tiles4 gateTiles" id="volTiles" data-block="Volatility figures"></div>
+        <div class="pills" id="volPills"></div>
+        <div class="stack" data-block="Equity volatility chart">
+          <div class="pills" id="eqPills"></div>
+          <div class="row sub"><span id="volTitle">S&amp;P 10-day volatility vs spike trigger</span><span class="num xs" id="volNow"></span></div>
+          <div class="chartBox"><canvas id="volChart" aria-label="10-day realised volatility and the spike trigger at twice 1-year volatility" role="img"></canvas></div>
+        </div>
+        <p class="muted xxs">On for a leg when its 10-day volatility closes above 2 × its 1-year volatility: that leg's exposure halves from the next session (XLU follows the S&amp;P). Released while the credit healing release is on.</p>
+      </section>
+
+      <section class="card wide" id="hyCard" data-card="Credit trigger">
+        <div class="row"><span class="lbl">Credit trigger</span><span class="muted xs" id="hyTrigAsOf"></span></div>
         <div class="regimeLine"><span class="regimeName" id="hyTrigName">—</span><span class="muted small" id="hyTrigSince"></span></div>
         <p class="muted xs" id="hyTrigWhat"></p>
         <p class="note" id="hyTrigProv" hidden></p>
@@ -171,15 +186,8 @@
         <p class="muted xxs">On when the previous day's HY spread is 75bp or more above its low of the last 42 trading days. While on, the S&amp;P, Russell, Nasdaq and XLU exposures are halved, on top of any volatility halving; the cut weight goes to the 10Y if it is in trend, else cash. Applies in every regime from the next session. Healing release: while the previous day's HY spread is 50bp or more below its high of the last 63 trading days, neither halving applies.</p>
       </section>
 
-      <section class="card wide" id="mapCard" data-card="Regime history map">
-        <div class="row"><span class="lbl">Regime map since 1987</span><span class="muted xs">weekly · in 10y SDs from the median</span></div>
-        <svg id="mapSvg" class="mapSvg" role="img" aria-label="Weekly HY spread and slope readings since 1987, coloured by regime, with today's position"></svg>
-        <div class="legend xs muted"><span><i class="sw" style="background:var(--growth)"></i>Growth</span><span><i class="sw" style="background:var(--inflation)"></i>Inflation</span><span><i class="sw" style="background:var(--slowdown)"></i>Slowdown</span></div>
-        <p class="muted xs" id="mapNote"></p>
-      </section>
-
-      <section class="card wide" id="gateCard" data-card="Inflation gate (Compass)">
-        <div class="row"><span class="lbl">Inflation gate (Compass)</span><span class="muted xs" id="gateAsOf"></span></div>
+      <section class="card wide" id="gateCard" data-card="Inflation trigger">
+        <div class="row"><span class="lbl">Inflation trigger</span><span class="muted xs" id="gateAsOf"></span></div>
         <div class="regimeLine"><span class="regimeName" id="gateName">—</span><span class="muted small" id="gateSince"></span></div>
         <p class="muted xs" id="gateWhat"></p>
         <p class="note" id="gateProv" hidden></p>
@@ -230,7 +238,7 @@
         <li>Yield curve slope: 10-year minus 1-year Treasury yield (US Treasury; FRED DGS10, DGS1).</li>
         <li>High-yield spread: ICE BofA US High Yield Index option-adjusted spread (FRED BAMLH0A0HYM2).</li>
         <li>Benchmarks: S&amp;P 500 total return (SPY adjusted close via Yahoo Finance from 1993; before that, E-mini price return plus the S&amp;P dividend yield). 60/40 is 60% S&amp;P 500 total return and 40% 10Y Treasury total return.</li>
-        <li>Inflation gate: 5-year breakeven inflation (FRED T5YIE; same day from the US Treasury par nominal and real yield curves, 5Y nominal minus 5Y real) and the SPDR sector ETFs XLE, XLI, XLF, XLB, XLU, XLV, XLP (Yahoo Finance adjusted closes), as on the Inflation Compass tab.</li>
+        <li>Inflation trigger: 5-year breakeven inflation (FRED T5YIE; same day from the US Treasury par nominal and real yield curves, 5Y nominal minus 5Y real) and the SPDR sector ETFs XLE, XLI, XLF, XLB, XLU, XLV, XLP (Yahoo Finance adjusted closes), as on the Inflation Compass tab.</li>
         <li>XLU: held via CME E-mini Utilities Select Sector futures (XAU); modelled with the Utilities Select Sector SPDR ETF's price-only close (no dividends, like the other futures legs) via Yahoo Finance, from Dec 1998.</li>
         <li>Cash and financing: 3-month Treasury bill rate (FRED DTB3).</li>
         <li>Macro panel (all FRED): Sahm rule real-time (SAHMREALTIME), unemployment rate (UNRATE), Chicago Fed financial conditions (NFCI), initial jobless claims (ICSA), 10-year real yield (DFII10).</li>

@@ -50,7 +50,7 @@ const el = (tag, attrs = {}, ...kids) => {
 
 let D = null;
 const charts = {};
-const state = { perf: "1Y", ind: "1Y", gate: "1Y", hyt: "1Y", asset: "1Y", risk: "1Y", eq: "spx", eqName: "S&P", lev: "1x", macro: null, openAsset: null };
+const state = { perf: "1Y", ind: "1Y", gate: "1Y", hyt: "1Y", asset: "1Y", risk: "1Y", vol: "1Y", eq: "spx", eqName: "S&P", lev: "1x", macro: null, openAsset: null };
 const levKey = () => state.lev === "1x" ? "strat" : "lev";
 
 Chart.defaults.font.family = "Inter, system-ui, sans-serif";
@@ -429,38 +429,62 @@ function renderTables() {
 // ---------- equity exposure and volatility ----------
 function renderRisk() {
   const S = D.series, p = D.pulse, rk = p.risk, st = D.stats.Max;
-  const tile = (label, v, cmp) => el("div", { class: "tile" }, el("div", { class: "muted xs" }, label), el("div", { class: "v" }, v), el("div", { class: "cmp" }, cmp));
+  const tile = (label, v, cmp, hot) => el("div", { class: "tile" }, el("div", { class: "muted xs" }, label),
+    el("div", { class: "v", style: hot ? `color:${C.neg}` : "" }, v), el("div", { class: "cmp" }, cmp));
+  const legs = ["spx", "r2k", "ndx"];
+  const h = p.hytrig || {}, healed = h.heal && h.heal.on;
+  // ---- equity exposure (50/100/200d trends)
   $("riskAsOf").textContent = fmtDate(p.asof);
-  const eqTile = a => {
-    const e = rk.eq[a];
-    return [tile(`${EQ[a]} exposure`, pct(e.e, 0), Object.entries(e.trend).map(([n, up]) => `${n}d ${up ? "↑" : "↓"}`).join(" · ")),
-            tile(`${EQ[a]} 10d vol`, pct(e.vol10), e.spike ? `spike: above ${pct(e.trigger)} trigger` : `no spike · trigger ${pct(e.trigger)}`)];
-  };
-  $("riskTiles").replaceChildren(
-    ...eqTile("spx"), ...eqTile("r2k"), ...eqTile("ndx"),
-    tile("Leverage", `${rk.leverage}x`, `targets S&P vol ${pct(rk.target_vol)}`),
-    tile(`Vol at ${rk.leverage}x`, pct(st.lev.vol), `since 1987 · last 3M ${pct(rk.rv_lev)}`)
-  );
-  $("levX").textContent = rk.leverage;
-  const e = rk.eq[state.eq], pre = state.eq === "spx" ? "" : state.eq + "_";
-  $("volTitle").textContent = `${EQ[state.eq]} 10-day volatility vs spike trigger`;
-  $("volNow").textContent = `${pct(e.vol10)} vs ${pct(e.trigger)}`;
-  $("rvNow").textContent = `3M ${pct(rk.rv_lev)} vs ${pct(rk.target_vol)}`;
+  $("riskTiles").replaceChildren(...legs.map(a => {
+    const e = rk.eq[a], n = Object.values(e.trend).filter(Boolean).length;
+    const cutBy = healed ? "" : [e.spike ? "vol" : "", h.on ? "credit" : ""].filter(Boolean).join(" + ");
+    return tile(`${EQ[a]} exposure`, pct(e.e, 0), Object.entries(e.trend).map(([k, up]) => `${k}d ${up ? "↑" : "↓"}`).join(" · ")
+      + ` · ${n}/3 trends` + (cutBy ? ` · halved (${cutBy})` : ""));
+  }), tile("XLU exposure", pct(rk.eq.spx.e, 0), "follows the S&P"));
   const i0 = firstIndex(S.t, startFor(state.risk, p.asof));
   const t = S.t.slice(i0), cut = v => v.slice(i0);
-  draw("volChart", { type: "line", data: { datasets: [
-    line("Trigger (2 × 1y vol)", pts(t, cut(S[pre + "vol_trig"])), C.neg, { borderDash: [5, 4] }),
-    line("10-day vol", pts(t, cut(S[pre + "vol10"])), C.text, { borderWidth: 1.6 })
-  ] }, options: baseOpts({ bands: false, ymin: 0, yfmt: v => pct(+v, 0) }) });
   draw("expChart", { type: "line", data: { datasets: [
     line("S&P exposure", pts(t, cut(S.e_spx)), C.assets[0], { stepped: true, borderWidth: 1.6 }),
     line("Russell exposure", pts(t, cut(S.e_r2k)), C.assets[1], { stepped: true, borderWidth: 1.6, borderDash: [4, 2] }),
     line("Nasdaq exposure", pts(t, cut(S.e_ndx)), C.assets[2], { stepped: true, borderWidth: 1.6, borderDash: [1, 2] })
   ] }, options: baseOpts({ bands: false, ymin: 0, ymax: 1, yfmt: v => pct(+v, 0) }) });
-  const tv = t.length ? [{ x: t[0], y: rk.target_vol }, { x: t[t.length - 1], y: rk.target_vol }] : [];
+
+  // ---- volatility trigger
+  const on = legs.filter(a => rk.eq[a].spike);
+  $("volAsOf").textContent = fmtDate(p.asof);
+  $("volTrigName").textContent = on.length ? "On" : "Off";
+  $("volTrigName").style.color = on.length ? C.neg : C.muted;
+  $("volTrigSub").textContent = on.length ? `${on.map(a => EQ[a]).join(", ")} halved${healed ? " · released by credit healing" : ""}` : "no leg above its trigger";
+  $("volTiles").replaceChildren(...legs.map(a => {
+    const e = rk.eq[a];
+    return tile(`${EQ[a]} 10d vol`, pct(e.vol10), `trigger ${pct(e.trigger)} (2 × 1y ${pct(e.vol252)})`, e.spike);
+  }));
+  const e = rk.eq[state.eq], pre = state.eq === "spx" ? "" : state.eq + "_";
+  $("volTitle").textContent = `${EQ[state.eq]} 10-day volatility vs trigger`;
+  $("volNow").textContent = `${pct(e.vol10)} vs ${pct(e.trigger)}`;
+  const j0 = firstIndex(S.t, startFor(state.vol, p.asof));
+  const tv0 = S.t.slice(j0), cv = v => v.slice(j0);
+  draw("volChart", { type: "line", data: { datasets: [
+    line("Trigger (2 × 1y vol)", pts(tv0, cv(S[pre + "vol_trig"])), C.neg, { borderDash: [5, 4] }),
+    line("10-day vol", pts(tv0, cv(S[pre + "vol10"])), C.text, { borderWidth: 1.6 })
+  ] }, options: baseOpts({ bands: false, ymin: 0, yfmt: v => pct(+v, 0) }) });
+
+  // ---- triggers summary
+  const g = p.gate;
+  $("trigSummary").textContent = `Volatility ${on.length ? "on" : "off"} · Credit ${h.on ? "on" : "off"}${healed ? " (healing release on)" : ""} · Inflation ${g ? (g.on ? "on" : "off") : "—"}`;
+
+  // ---- leverage and realised vol (Performance card)
+  $("levX").textContent = rk.leverage.toFixed(1);
+  $("levTiles").replaceChildren(
+    tile("Leverage", `${rk.leverage.toFixed(1)}x`, `targets S&P vol ${pct(rk.target_vol)}`),
+    tile(`Vol at ${rk.leverage.toFixed(1)}x`, pct(st.lev.vol), `since 1987 · last 3M ${pct(rk.rv_lev)}`));
+  $("rvNow").textContent = `3M ${pct(rk.rv_lev)} vs ${pct(rk.target_vol)}`;
+  const k0 = firstIndex(S.t, startFor(state.perf, p.asof));
+  const tk = S.t.slice(k0);
+  const tv = tk.length ? [{ x: tk[0], y: rk.target_vol }, { x: tk[tk.length - 1], y: rk.target_vol }] : [];
   draw("rvChart", { type: "line", data: { datasets: [
     line("Target (S&P vol since 1987)", tv, C.faint, { borderDash: [5, 4], borderWidth: 1 }),
-    line(`3M realised vol at ${rk.leverage}x`, pts(t, cut(S.rv_lev)), C.text, { borderWidth: 1.8 })
+    line(`3M realised vol at ${rk.leverage}x`, pts(tk, S.rv_lev.slice(k0)), C.text, { borderWidth: 1.8 })
   ] }, options: baseOpts({ ymin: 0, yfmt: v => pct(+v, 0) }) });
 }
 
@@ -492,7 +516,6 @@ function renderIndicators() {
     line("Inflation", pts(wt, W.I.slice(j0)), C.reg[1], { fill: "-1", borderWidth: 0, backgroundColor: alpha(C.reg[1], C.probfill), stack: "p" }),
     line("Slowdown", pts(wt, W.S.slice(j0)), C.reg[2], { fill: "-1", borderWidth: 0, backgroundColor: alpha(C.reg[2], C.probfill), stack: "p" })
   ] }, options: baseOpts({ bands: false, stacked: true, ymin: 0, ymax: 1, yfmt: v => pct(+v, 0) }) });
-  renderMacro();
 }
 
 function renderMacroPills() {
@@ -608,13 +631,13 @@ async function load() {
     return;
   }
   renderPulse();
-  pills("perfPills", PERF_RANGES, "perf", renderPerf);
+  pills("perfPills", PERF_RANGES, "perf", () => { renderPerf(); renderRisk(); });
   pills("indPills", IND_RANGES, "ind", renderIndicators);
   pills("riskPills", IND_RANGES, "risk", renderRisk);
+  pills("volPills", IND_RANGES, "vol", renderRisk);
   pills("eqPills", ["S&P", "Russell", "Nasdaq"], "eqName", () => { state.eq = { "S&P": "spx", Russell: "r2k", Nasdaq: "ndx" }[state.eqName]; renderRisk(); });
   pills("levPills", ["1x", `${D.pulse.risk.leverage}x`], "lev", renderPerf);
   pills("assetPills", IND_RANGES, "asset", renderAssets);
-  if (!$("macroPills").querySelector("button")) renderMacroPills();
   renderPerf();
   renderTables();
   renderRisk();

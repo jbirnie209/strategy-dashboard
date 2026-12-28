@@ -48,7 +48,7 @@ def main(prev_path, new_path, out_path):
                      f"Trades at the next close.")
     hn, ho = new.get('hytrig') or {}, old.get('hytrig') or {}
     if 'on' in hn and 'on' in ho and hn['on'] != ho['on'] and not hn.get('provisional'):
-        title = title or f"Credit jump trigger {'on' if hn['on'] else 'off'}"
+        title = title or f"Credit trigger {'on' if hn['on'] else 'off'}"
         items.append(f"HY spread {hn['hy']:.2f} vs 2-month low {hn['low']:.2f} (gap {hn['gap'] * 100:.0f}bp vs 75bp): "
                      + ('**equity legs halved**.' if hn['on'] else 'trigger off, equity legs back to their trend sizing.'))
     en, eo = hn.get('heal') or {}, ho.get('heal') or {}
@@ -58,7 +58,7 @@ def main(prev_path, new_path, out_path):
                      + ('**equity halvings released**.' if en['on'] else 'release off, equity halvings apply again.'))
     gn, go = new.get('gate') or {}, old.get('gate') or {}
     if 'on' in gn and 'on' in go and gn['on'] != go['on'] and new['regime'] == 'Inflation':
-        title = title or f"Inflation gate {'on' if gn['on'] else 'off'}"
+        title = title or f"Inflation trigger {'on' if gn['on'] else 'off'}"
         items.append(f"Compass inflation flag turned **{'on' if gn['on'] else 'off'}**: in Inflation, WTI "
                      + ('and XLU are held again (S&P 24 / XLU 24 / Nasdaq 12 / gold 20 / WTI 20).' if gn['on'] else 'and XLU are out and the mix is 64/16/20.'))
     eq_n, eq_o = new.get('risk', {}).get('eq', {}), old.get('risk', {}).get('eq', {})

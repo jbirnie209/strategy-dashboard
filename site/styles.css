@@ -156,3 +156,5 @@ footer .sources li{margin:2px 0}
 .mapSvg{display:block;width:100%;overflow:visible}
 .mapSvg text{font-family:Inter,system-ui,sans-serif}
 @media (min-width:600px){.gateTiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.secHead{background:transparent;border:0;padding:8px 4px 0;gap:2px}
+.secHead .lbl{font-size:13px;color:var(--text)}

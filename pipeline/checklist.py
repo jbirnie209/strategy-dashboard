@@ -105,7 +105,7 @@ def build(d, res, fred, asof, prov=None):
         gap = (lag.iloc[-1] - low) * 100
         hy_obs = fred['BAMLH0A0HYM2'].index.max() if 'BAMLH0A0HYM2' in fred else res.date.iloc[-1]
         prov_hy = hy_obs < res.date.iloc[-2]
-        rows.append({'check': 'Credit jump trigger (HY ≥ 75bp over 2-month low)', 'yes': on or on != was,
+        rows.append({'check': 'Credit trigger (HY ≥ 75bp over 2-month low)', 'yes': on or on != was,
                      'attention': on != was and not prov_hy,
                      'detail': (f"{'Switched on' if on else 'Switched off'} today: " if on != was else ('On: ' if on else 'Off: '))
                                + f"HY {lag.iloc[-1]:.2f} vs low {low:.2f}, gap {gap:.0f}bp"
@@ -130,7 +130,7 @@ def build(d, res, fred, asof, prov=None):
         g_now, g_prev = bool(L.gate), bool(P.gate)
         flip = g_now != g_prev
         bites = flip and L.regime == 'Inflation'
-        rows.append({'check': 'Inflation gate (Compass) changed', 'yes': flip, 'attention': bites,
+        rows.append({'check': 'Inflation trigger (Compass) changed', 'yes': flip, 'attention': bites,
                      'detail': (f"Turned {'on' if g_now else 'off'}: "
                                 + ('in Inflation, so WTI and XLU ' + ('back in (24/24/12/20/20)' if g_now else 'out, 64/16/20') + ' from next session'
                                    if L.regime == 'Inflation' else f'no effect while in {L.regime}')) if flip else
