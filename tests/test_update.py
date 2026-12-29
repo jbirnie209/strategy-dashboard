@@ -107,3 +107,21 @@ def test_single_precision_close_on_the_tick_is_not_flagged():
     q = {'r2k': pd.Series([2707.4, v], index=after.date), 'ndx': pd.Series(after.ndx.values, index=after.date)}
     _, warnings = U.check_prices(before, after, q, pd.Timestamp('2026-12-18'))
     assert not any(w.startswith('Settlement value') for w in warnings)
+
+
+def test_expiry_day_not_used_as_link():
+    """29 Dec 2026: the relink anchor reached 18 Dec, the December expiry. Yahoo now shows the expiring contract's
+    settlement (7215.06, off the 0.25 tick) for that day, while the saved close is the March contract (7372).
+    Linking there scaled later prices by 2.2% and the level check blocked every update."""
+    saved_ = {'2026-12-16': 6972.25, '2026-12-17': 7196.25, '2026-12-18': 7372.0, '2026-12-21': 7414.75,
+              '2026-12-22': 7383.5, '2026-12-23': 7441.5, '2026-12-24': 7494.25, '2026-12-28': 7482.0}
+    yahoo = dict(saved_, **{'2026-12-18': 7215.06, '2026-12-29': 7500.25})
+    before = pd.DataFrame({'date': pd.to_datetime(sorted(saved_)), 'spx': [saved_[k] for k in sorted(saved_)]})
+    q = pd.Series(yahoo); q.index = pd.to_datetime(q.index); q = q.sort_index()
+    daily = pd.concat([before, pd.DataFrame({'date': [pd.Timestamp('2026-12-29')]})], ignore_index=True)
+    anchor = pd.Timestamp('2026-12-18')
+    linked, kept = U.protect_saved(before, U.link_prices(daily, {'spx': q}, anchor), {'spx': q})
+    errors, _ = U.check_prices(before, linked, {'spx': q}, anchor, kept)
+    a = linked.set_index('date').spx
+    assert errors == []
+    assert a[pd.Timestamp('2026-12-18')] == 7372.0 and abs(a[pd.Timestamp('2026-12-29')] - 7500.25) < 1e-6

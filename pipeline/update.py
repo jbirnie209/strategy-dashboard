@@ -255,6 +255,10 @@ def link_prices(daily, quotes, anchor):
         # (Yahoo can drop a holiday bar later, e.g. Thanksgiving, so never pair different days)
         have = daily.loc[daily[col].notna() & (daily.date <= anchor), ['date', col]]
         both = have[have.date.isin(q.index)]
+        tick = TICKS.get(col)                        # never link on an expiry-day settlement (off the futures tick):
+        if tick:                                     # Yahoo later swaps that day's close for the old contract's settlement
+            qv = q.reindex(both.date).values
+            both = both[np.abs(qv / tick - np.round(qv / tick)) <= TICK_TOL]
         if not len(both):
             print(f'{col}: no common date with Yahoo, skipped')
             continue
