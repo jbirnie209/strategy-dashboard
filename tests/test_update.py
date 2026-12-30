@@ -125,3 +125,22 @@ def test_expiry_day_not_used_as_link():
     a = linked.set_index('date').spx
     assert errors == []
     assert a[pd.Timestamp('2026-12-18')] == 7372.0 and abs(a[pd.Timestamp('2026-12-29')] - 7500.25) < 1e-6
+
+
+def test_wti_expiry_settlement_not_used_as_link():
+    """30 Dec 2026: CL's January contract expired 21 Dec. Yahoo now shows its settlement (81.94) for that day while
+    the saved close is the February contract (81.52). WTI's 0.01 tick can't reveal a settlement, so the link must
+    skip any day where the saved level no longer matches Yahoo."""
+    saved_ = {'2026-12-17': 81.51, '2026-12-18': 81.25, '2026-12-21': 81.52, '2026-12-22': 84.34,
+              '2026-12-23': 81.29, '2026-12-24': 80.93, '2026-12-28': 79.89}
+    yahoo = dict(saved_, **{'2026-12-21': 81.94, '2026-12-29': 78.30})
+    before = pd.DataFrame({'date': pd.to_datetime(sorted(saved_)), 'wti': [saved_[k] for k in sorted(saved_)]})
+    q = pd.Series(yahoo); q.index = pd.to_datetime(q.index); q = q.sort_index()
+    daily = pd.concat([before, pd.DataFrame({'date': [pd.Timestamp('2026-12-29')]})], ignore_index=True)
+    anchor = pd.Timestamp('2026-12-21')
+    linked, kept = U.protect_saved(before, U.link_prices(daily, {'wti': q}, anchor), {'wti': q})
+    errors, _ = U.check_prices(before, linked, {'wti': q}, anchor, kept)
+    a = linked.set_index('date').wti
+    assert errors == []
+    assert a[pd.Timestamp('2026-12-21')] == 81.52 and abs(a[pd.Timestamp('2026-12-29')] - 78.30) < 1e-9
+    assert abs(a[pd.Timestamp('2026-12-22')] - 84.34) < 1e-9

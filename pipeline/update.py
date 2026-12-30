@@ -259,6 +259,10 @@ def link_prices(daily, quotes, anchor):
         if tick:                                     # Yahoo later swaps that day's close for the old contract's settlement
             qv = q.reindex(both.date).values
             both = both[np.abs(qv / tick - np.round(qv / tick)) <= TICK_TOL]
+        if col in LEVEL_COLS:                        # level columns equal Yahoo's raw close, so link on the latest day
+            gap = np.abs(both[col].values / q.reindex(both.date).values - 1)   # that still agrees: an expiry day
+            if (gap <= LEVEL_TOL).any():             # where Yahoo now shows the old contract's settlement (e.g. WTI
+                both = both[gap <= LEVEL_TOL]        # 21 Dec 2026) is skipped; with no match the level check flags it
         if not len(both):
             print(f'{col}: no common date with Yahoo, skipped')
             continue
