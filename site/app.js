@@ -50,7 +50,7 @@ const el = (tag, attrs = {}, ...kids) => {
 
 let D = null;
 const charts = {};
-const state = { perf: "1Y", ind: "1Y", gate: "1Y", hyt: "1Y", asset: "1Y", risk: "1Y", vol: "1Y", eq: "spx", eqName: "S&P", lev: "1x", macro: null, openAsset: null };
+const state = { perf: "1Y", ind: "1Y", gate: "1Y", hyt: "1Y", fxt: "1Y", asset: "1Y", risk: "1Y", vol: "1Y", eq: "spx", eqName: "S&P", lev: "1x", macro: null, openAsset: null };
 const levKey = () => state.lev === "1x" ? "strat" : "lev";
 
 Chart.defaults.font.family = "Inter, system-ui, sans-serif";
@@ -227,6 +227,35 @@ function renderHyTrig() {
     line("75bp trigger", t.map(x => ({ x, y: h.jump * 100 })), C.neg, { borderDash: [5, 4], borderWidth: 1 }),
     line("Gap over 2-month low", pts(t, S.hy_gap.slice(i0).map(v => v == null ? null : v * 100)), C.text, { borderWidth: 1.6 })
   ] }, options: baseOpts({ ymin: 0, yfmt: v => Math.round(+v) + "bp" }) });
+}
+
+// ---------- currency trigger ----------
+function renderFxTrig() {
+  const f = D.pulse.fxtrig, S = D.series;
+  if (!f || !S.fx_on) { $("fxCard").hidden = true; return; }
+  $("fxAlloc").textContent = `Currency overlay: ${f.on ? f.legs.map(l => `${l.side} ${l.code} ${pct(Math.abs(l.w), 0)}`).join(", ") + ` of NAV at ${f.leverage.toFixed(1)}x` : "none (currency trigger off)"}.`;
+  $("fxAlloc").style.color = f.on ? C.neg : C.muted;
+  $("fxAsOf").textContent = `prices to ${fmtDate(D.pulse.asof)}`;
+  $("fxName").textContent = f.on ? "On" : "Off";
+  $("fxName").style.color = f.on ? C.neg : C.muted;
+  $("fxSince").textContent = f.since ? `since ${fmtDate(f.since)}` : "";
+  $("fxWhat").textContent = f.on ? `S&P volatility trigger is on: hold the safe-haven basket (${Math.round(f.size * 100)}% of NAV before leverage).`
+    : `No currency positions. On ${f.days_on_1y} days in the last year.`;
+  const tile = (label, v, cmp, col) => el("div", { class: "tile" }, el("div", { class: "muted xs" }, label),
+    el("div", { class: "v", style: col ? `color:${col}` : "" }, v), el("div", { class: "cmp" }, cmp));
+  $("fxLegs").replaceChildren(...f.legs.map(l => tile(`${l.code} · ${l.name}`, l.w ? (l.w < 0 ? "−" : "+") + pct(Math.abs(l.w), 0) : "0%",
+    `${l.side} at ${f.leverage.toFixed(1)}x, % of NAV`, l.w ? (l.w < 0 ? C.neg : C.reg[0]) : "")));
+  $("fxPairs").replaceChildren(...f.pairs.map(q => tile(q.name, q.move == null ? "—" : (q.move >= 0 ? "+" : "") + pct(q.move, 1),
+    q.move == null ? `carry −${pct(q.carry, 1)} a year while held` : `since switch-on · carry −${pct(q.carry, 1)}/yr`)));
+  const i0 = firstIndex(S.t, startFor(state.fxt, D.pulse.asof));
+  const t = S.t.slice(i0), b = S.fx_basket.slice(i0), on = S.fx_on.slice(i0);
+  const b0 = b.find(v => v != null) || 1;
+  const rel = b.map(v => v == null ? null : v / b0 - 1);
+  const lo = Math.min(...rel.filter(v => v != null)), hi = Math.max(...rel.filter(v => v != null));
+  draw("fxChart", { type: "line", data: { datasets: [
+    { type: "bar", label: "Trigger on", data: t.map((x, i) => ({ x, y: on[i] ? hi : null })), backgroundColor: C.neg + "33", borderWidth: 0, barPercentage: 1, categoryPercentage: 1, base: lo },
+    line("Basket vs AUD", pts(t, rel), C.text, { borderWidth: 1.6 })
+  ] }, options: baseOpts({ bands: false, yfmt: v => pct(+v, 0) }) });
 }
 
 // ---------- WTI gate (Compass inflation flag) ----------
@@ -471,7 +500,7 @@ function renderRisk() {
 
   // ---- triggers summary
   const g = p.gate;
-  $("trigSummary").textContent = `Volatility ${on.length ? "on" : "off"} · Credit ${h.on ? "on" : "off"}${healed ? " (healing release on)" : ""} · Inflation ${g ? (g.on ? "on" : "off") : "—"}`;
+  $("trigSummary").textContent = `Volatility ${on.length ? "on" : "off"} · Credit ${h.on ? "on" : "off"}${healed ? " (healing release on)" : ""} · Inflation ${g ? (g.on ? "on" : "off") : "—"} · Currency ${p.fxtrig ? (p.fxtrig.on ? "on" : "off") : "—"}`;
 
   // ---- leverage and realised vol (Performance card)
   $("levX").textContent = rk.leverage.toFixed(1);
@@ -610,9 +639,10 @@ function renderChecklist() {
     st.replaceChildren(el("tr", {}, el("th", {}, "Leg"), el("th", {}, `Target (${c.leverage}x)`), el("th", {}, "Per contract"), el("th", {}, "Contracts")));
     for (const [k, z] of Object.entries(c.sizing)) {
       const w = z.w * c.leverage;
-      st.append(el("tr", {}, el("td", {}, `${SHORT[ASSET_KEYS.indexOf(k)]} · ${z.code}`), el("td", {}, pct(w, 0)),
+      if (k.startsWith("fx_") && !z.w) continue;          // currency legs only while the currency trigger is on
+      st.append(el("tr", {}, el("td", {}, `${z.name || SHORT[ASSET_KEYS.indexOf(k)]} · ${z.code}`), el("td", {}, (w < 0 ? "−" : "") + pct(Math.abs(w), 0)),
         el("td", {}, "$" + Math.round(z.notional).toLocaleString("en-US")),
-        el("td", {}, N ? String(Math.round(N * w / z.notional)) : "—")));
+        el("td", {}, N ? String(Math.round(N * w / z.notional)).replace("-", "−") : "—")));
     }
   };
   nav.oninput = draw;
@@ -643,6 +673,8 @@ async function load() {
   renderRisk();
   renderIndicators();
   pills("hyTrigPills", IND_RANGES, "hyt", renderHyTrig);
+  pills("fxPills", IND_RANGES, "fxt", renderFxTrig);
+  renderFxTrig();
   renderHyTrig();
   pills("gatePills", IND_RANGES, "gate", renderGate);
   renderGate();
@@ -712,7 +744,7 @@ window.redrawAll = () => {
   readColors();
   if (meta) meta.setAttribute("content", css("--bg"));
   if (!D) return;
-  renderPulse(); renderPerf(); renderTables(); renderRisk(); renderIndicators(); renderHyTrig(); renderGate(); renderMap(); renderAssets(); renderChecklist();
+  renderPulse(); renderPerf(); renderTables(); renderRisk(); renderIndicators(); renderHyTrig(); renderFxTrig(); renderGate(); renderMap(); renderAssets(); renderChecklist();
 };
 const cBtn = el("button", { class: "themeBtn", type: "button" }, "Customise colours and layout");
 cBtn.addEventListener("click", () => window.openCustomise());

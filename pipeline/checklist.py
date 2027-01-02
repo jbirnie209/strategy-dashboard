@@ -125,6 +125,16 @@ def build(d, res, fred, asof, prov=None):
                                + f"HY {lag.iloc[-1]:.2f} vs high {high:.2f}, {gap:.0f}bp below"
                                + (', halvings released' if on and halv else '')})
 
+    # 6a3. currency trigger: safe-haven basket vs AUD while the S&P vol spike is on (price data, never provisional)
+    if 'fx_on' in res:
+        on, was = bool(L.fx_on), bool(P.fx_on)
+        sz, lv = M.FX_TRIG['size'], M.LEVERAGE
+        legs = f"short 6A {pct(sz * lv)}, long 6J {pct(sz / 3 * lv)}, long 6S {pct(sz / 3 * lv)} of NAV"
+        rows.append({'check': 'Currency trigger (S&P volatility on)', 'yes': on or on != was, 'attention': on != was,
+                     'detail': (f"Switched {'on' if on else 'off'} today: " if on != was else ('On: ' if on else 'Off: '))
+                               + (legs + (' from next session' if on != was else '') if on else
+                                  ('close the currency legs at next session' if on != was else 'no currency positions'))})
+
     # 6b. WTI gate (Compass inflation flag): matters for the targets only in Inflation
     if 'gate' in res:
         g_now, g_prev = bool(L.gate), bool(P.gate)
@@ -150,7 +160,10 @@ def build(d, res, fred, asof, prov=None):
     rows.append({'check': 'Drift check (manual)', 'yes': None, 'attention': False,
                  'detail': 'Compare your positions with targets; trade a leg only if it is more than 5–10% of NAV off target.'})
 
-    verdict = f'Trade at next session: {detail}' if moved else 'No action today'
+    fx_sw = 'fx_on' in res and bool(L.fx_on) != bool(P.fx_on)
+    fx_txt = (('open currency legs (short 6A, long 6J, 6S)' if bool(L.fx_on) else 'close currency legs') if fx_sw else '')
+    todo = ', '.join(x for x in (detail, fx_txt) if x)
+    verdict = f'Trade at next session: {todo}' if todo else 'No action today'
     if p_reg or p_ty:                          # say what is still waiting on data
         verdict += f" · {'regime and 10Y' if p_reg and p_ty else 'regime' if p_reg else '10Y'} signals {note('regime' if p_reg else 'ty')}"
     rows.insert(1, {'check': 'Signals final', 'yes': not (p_reg or p_ty), 'attention': False,
@@ -160,4 +173,10 @@ def build(d, res, fred, asof, prov=None):
                               'All signal inputs published'})
     sizing = {a: {'code': c, 'notional': round(float((zn_price(d.dgs10.iloc[-1]) if a == 'ty' else d[a].iloc[-1]) * m), 2),
                   'w': round(float(L['tw_' + a]), 4)} for a, (c, m) in CONTRACTS.items()}
+    if 'fx_on' in res:                             # currency trigger legs (CME: 6A AUD 100k, 6J JPY 12.5m, 6S CHF 125k)
+        on, sz = bool(L.fx_on), M.FX_TRIG['size']
+        for k, code, nm, w, notl in (('fx_aud', '6A', 'AUD (short)', -sz, 100000 / d.aud.iloc[-1]),
+                                     ('fx_jpy', '6J', 'JPY', sz / 3, 12.5e6 * d.jpy.iloc[-1] / 100),
+                                     ('fx_chf', '6S', 'CHF', sz / 3, 125000 * d.chf.iloc[-1])):
+            sizing[k] = {'code': code, 'name': nm, 'notional': round(float(notl), 2), 'w': round(w if on else 0.0, 4)}
     return {'asof': asof, 'verdict': verdict, 'rows': rows, 'leverage': lev, 'sizing': sizing}

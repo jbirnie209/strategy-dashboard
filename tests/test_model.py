@@ -2,11 +2,13 @@
 New rule (Nasdaq 100 = 20% of the equity sleeve, adopted 20 Dec 2026) and the previous rule it replaced."""
 import sys, pathlib
 import pandas as pd
+import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'pipeline'))
 import model as M
 
 DATA = pathlib.Path(__file__).resolve().parents[1] / 'data'
-LIVE_2X_1987, LIVE_2X_2003 = (19.49, 0.9, -22.24, 11.46), (19.09, 0.97, -21.47)   # data to 18 Dec
+LIVE_2X_1987, LIVE_2X_2003 = (19.49, 0.9, -22.24, 11.46), (19.09, 0.97, -21.47)   # data to 18 Dec, before the currency trigger
+LIVE_FX_1987 = (20.47, 0.93, -22.24, 11.93)   # with the currency trigger (2 Jan 2027), 2.0x, data to 18 Dec
 
 
 def gate_flag(d):
@@ -18,7 +20,9 @@ def gate_flag(d):
 
 
 def figures(alloc, start, gated=False, x=2.1, **kw):
-    """Levered at x (2.1 = the leverage when these rules were adopted; live leverage is M.LEVERAGE)."""
+    """Levered at x (2.1 = the leverage when these rules were adopted; live leverage is M.LEVERAGE).
+    Locks before the currency trigger run with fx=False (M.LIVE_PRE_FX) unless fx is passed."""
+    kw.setdefault('fx', False)
     daily = pd.read_csv(DATA / 'daily.csv', parse_dates=['date'])
     d = M.prepare(daily[daily.date <= '2026-12-18'])
     M.add_xlu(d, DATA / 'compass.csv')
@@ -160,3 +164,24 @@ def test_live_leverage_check_figures():
     assert M.LEVERAGE == 2.0
     assert figures(M.LIVE_ALLOC, '1987-01-02', gated=True, x=M.LEVERAGE) == LIVE_2X_1987
     assert figures(M.LIVE_ALLOC, '2003-07-01', gated=True, x=M.LEVERAGE)[:3] == LIVE_2X_2003
+
+
+def test_currency_trigger_check_figures():
+    assert figures(M.LIVE_ALLOC, '1987-01-02', gated=True, x=M.LEVERAGE, fx=True) == LIVE_FX_1987
+
+
+def test_currency_trigger_rule():
+    daily = pd.read_csv(DATA / 'daily.csv', parse_dates=['date'])
+    d = M.prepare(daily[daily.date <= '2026-12-18'])
+    M.add_xlu(d, DATA / 'compass.csv')
+    base = M.run(d, **M.REC)
+    on, off = M.live(d, base, gate=gate_flag(d)), M.live(d, base, gate=gate_flag(d), fx=False)
+    spike = np.asarray(on['spx_spike'], bool)
+    assert (on.fx_on.values == spike).all()                      # follows the S&P vol spike, healing or not
+    assert (on.fx_held.values[1:] == spike[:-1]).all()           # held the next day
+    legs = M.fx_legs(d)
+    basket = M.FX_TRIG['size'] * np.mean([legs[k] for k in M.FX_LEGS], axis=0)
+    diff = on.ret.values - off.ret.values
+    ok = np.isfinite(diff)
+    assert ok[-5000:].all() and np.allclose(diff[ok], np.where(on.fx_held.values, basket, 0)[ok])
+    assert on.fx_held.sum() > 100

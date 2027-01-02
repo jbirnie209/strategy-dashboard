@@ -74,6 +74,23 @@ def main():
     hytrig['heal'] = {'on': bool(hl_on[-1]), 'high': round(float(hl_high[-1]), 3), 'gap': round(float(hl_gap[-1]), 3),
                       'drop': M.HY_HEAL['drop'], 'window': M.HY_HEAL['window'],
                       'overrides': bool(hl_on[-1]) and halving}   # a halving would apply but is released
+    fx_on = res.fx_on.values.astype(bool)
+    fx_since = None
+    for i in range(len(fx_on) - 1, 0, -1):
+        if fx_on[i - 1] != fx_on[-1]:
+            fx_since = d.date.iloc[i].strftime('%Y-%m-%d')
+            break
+    pairs = {'jpy': d.jpy * d.aud, 'chf': d.chf * d.aud, 'usd': d.aud}
+    i0 = d.index[d.date == fx_since][0] if (fx_since and fx_on[-1]) else None
+    sz, lv = M.FX_TRIG['size'], M.LEVERAGE
+    fxtrig = {'on': bool(fx_on[-1]), 'since': fx_since, 'size': sz, 'leverage': lv,
+              'legs': [{'code': '6A', 'name': 'AUD', 'side': 'short', 'w': -sz * lv if fx_on[-1] else 0},
+                       {'code': '6J', 'name': 'JPY', 'side': 'long', 'w': sz / 3 * lv if fx_on[-1] else 0},
+                       {'code': '6S', 'name': 'CHF', 'side': 'long', 'w': sz / 3 * lv if fx_on[-1] else 0}],
+              'pairs': [{'k': k, 'name': {'jpy': 'JPY/AUD', 'chf': 'CHF/AUD', 'usd': 'USD/AUD'}[k],
+                         'move': None if i0 is None else round(float(pairs[k].iloc[-1] / pairs[k].loc[i0] - 1), 4),
+                         'carry': M.FX_TRIG['carry'][k]} for k in M.FX_LEGS],
+              'days_on_1y': int(fx_on[-261:].sum())}
     F = M.features(d, res, fred)
     P = M.regime_probs(F, pd.Series(res.regime.values, index=res.date), start='1980-01-01')
 
@@ -126,6 +143,8 @@ def main():
         'slope': rnd(dd.slope[k], 3), 'sl_med': rnd(full.sl_thr[k], 3),
         'z_hy': rnd(z_hy[m][k], 3), 'z_sl': rnd(z_sl[m][k], 3),
         'hy_gap': rnd(hy_gap[m][k], 3), 'hy_heal_gap': rnd(M.hy_heal(d)[1][m][k], 3), 'hy_trig': [int(x) for x in full.hy_trig.values[k]],
+        'fx_on': [int(x) for x in full.fx_on.values[k]],
+        'fx_basket': rnd(np.cumprod(1 + np.mean([M.fx_legs(d)[x] for x in M.FX_LEGS], axis=0))[m][k], 4),
     }
     if gflag is not None:                      # inflation gate inputs (Compass): breakeven, 60d-ago value, basket
         series['be'] = rnd(gbe[m].values[k], 3)
@@ -233,6 +252,7 @@ def main():
         'target': [float(L['tw_' + a]) for a in M.LIVE_ASSETS] + [float(L.tw_cash)],
         'alloc': M.LIVE_ALLOC, 'alloc_infl_off': M.INFL_NO_WTI,
         'hytrig': hytrig,
+        'fxtrig': fxtrig,
         'gate': gate_pulse(d, gflag, gsig, gbe, gprov, fred),
         'tbill': round(float(d.tbill.iloc[-1]), 2), 'rebalance_today': bool(wchanges and wchanges[0]['d'] == last.strftime('%Y-%m-%d')),
         'last_change': wchanges[0]['d'] if wchanges else None,

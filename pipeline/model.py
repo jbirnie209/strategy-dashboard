@@ -18,6 +18,11 @@ HY_TRIG = dict(window=42, jump=0.75, factor=0.5)
 # credit healing release (adopted 25 Dec 2026): while the previous day's HY spread is >= 0.50 below its high of the
 # last 63 rows, neither equity halving (vol spike, credit jump) applies
 HY_HEAL = dict(window=63, drop=0.50)
+# currency trigger (adopted 2 Jan 2027): while the S&P vol spike is on (row t, held t+1), hold a safe-haven basket
+# worth `size` of unlevered NAV: 1/3 each long JPY, CHF and USD against AUD, less constant carry (per year).
+# Not cancelled by the healing release. At 2.0x: 6A short 60%, 6J long 20%, 6S long 20% of NAV.
+FX_TRIG = dict(size=0.30, carry={'jpy': 0.043, 'chf': 0.037, 'usd': 0.023})
+FX_LEGS = ('jpy', 'chf', 'usd')
 LIVE_ASSETS = ['spx', 'r2k', 'ndx', 'xlu', 'ty', 'gold', 'wti']   # xlu = utilities ETF, sized by the S&P's trend
 EQ_LEGS = ('spx', 'r2k', 'ndx')  # equity legs sized by 'A + B' on their own prices
 # Nasdaq 100 = 20% of the equity sleeve in Growth and Inflation, pro rata (adopted 20 Dec 2026)
@@ -35,6 +40,7 @@ GROWTH_NO_R2K = {'spx': .64, 'ndx': .16, 'gold': .2}   # Growth before the Russe
 INFL_NO_WTI = {'spx': .64, 'ndx': .16, 'gold': .2}
 LIVE_PRE_HYTRIG = dict(hy_trig=False, heal=False)      # live() keywords for the rule before the credit jump trigger
 LIVE_PRE_HEAL = dict(heal=False)                       # ... and before the healing release
+LIVE_PRE_FX = dict(fx=False)                           # ... and before the currency trigger (2 Jan 2027)
 LIVE_ALLOC_PRE_GATE = LIVE_ALLOC_PRE_XLU               # same mixes, run without the gate, for comparison
 LIVE_ALLOC_V6 = {'Growth': {'spx': .4, 'r2k': .4, 'gold': .2}, 'Inflation': {'spx': .6, 'gold': .2, 'wti': .2},
                  'Slowdown': {'ty': 1.0}}            # rule before 20 Dec 2026, for comparison
@@ -212,7 +218,19 @@ def add_xlu(d, path):
     return d
 
 
-def live(d, base, alloc=LIVE_ALLOC, ma_confirm=5, no_r2k=None, gate=None, hy_trig=True, heal=True):
+def fx_legs(d):
+    """Daily returns of the currency trigger legs, each long the safe haven against AUD, net of carry.
+    jpy = USD per 100 JPY, chf = USD per CHF, aud = AUD per USD (so the AUD price of each haven is x * aud)."""
+    out = {}
+    aud = d['aud'] if 'aud' in d else pd.Series(np.nan, index=d.index)
+    px = {'jpy': d['jpy'] * aud if 'jpy' in d else aud * np.nan, 'chf': d['chf'] * aud if 'chf' in d else aud * np.nan,
+          'usd': aud}
+    for k in FX_LEGS:
+        out[k] = px[k].pct_change(fill_method=None).fillna(0).values - FX_TRIG['carry'][k] / 261
+    return out
+
+
+def live(d, base, alloc=LIVE_ALLOC, ma_confirm=5, no_r2k=None, gate=None, hy_trig=True, heal=True, fx=True):
     """Live rule on the regimes of `base` (a run() result). S&P and Russell sized by ab_exposure; gold, WTI and
     10Y keep the 200d confirmed flag. Removed weight parks in the 10Y if its flag is on, else cash.
     gate: Compass inflation flag per row (True/False, NaN = missing = on); where it is off, Inflation uses INFL_NO_WTI.
@@ -259,6 +277,12 @@ def live(d, base, alloc=LIVE_ALLOC, ma_confirm=5, no_r2k=None, gate=None, hy_tri
     funded = [i for i, a in enumerate(A) if a != 'ty']
     res = base.copy()
     res['ret'] = (Wl * R).sum(1) + rc * np.maximum(1 - Wl[:, funded].sum(1), 0)
+    fx_on = np.asarray(extra['spx']['spike'], bool) if fx else np.zeros(len(d), bool)
+    fx_held = np.r_[False, fx_on[:-1]]
+    legs = fx_legs(d)
+    res['ret'] = res['ret'] + np.where(fx_held, FX_TRIG['size'] * np.mean([legs[k] for k in FX_LEGS], axis=0), 0)
+    res['fx_on'] = fx_on
+    res['fx_held'] = fx_held
     res['reb'] = np.r_[False, np.any(np.abs(np.diff(Wl, axis=0)) > 1e-9, axis=1)]
     for i, a in enumerate(A):
         res['tw_' + a] = W[:, i]

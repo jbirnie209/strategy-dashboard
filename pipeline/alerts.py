@@ -56,6 +56,12 @@ def main(prev_path, new_path, out_path):
         title = title or f"Credit healing release {'on' if en['on'] else 'off'}"
         items.append(f"HY spread {hn['hy']:.2f} is {en['gap'] * 100:.0f}bp below its 3-month high {en['high']:.2f}: "
                      + ('**equity halvings released**.' if en['on'] else 'release off, equity halvings apply again.'))
+    fn, fo = new.get('fxtrig') or {}, old.get('fxtrig') or {}
+    if 'on' in fn and 'on' in fo and fn['on'] != fo['on']:
+        title = title or f"Currency trigger {'on' if fn['on'] else 'off'}"
+        legs = ', '.join(f"{l['side']} {l['code']} {abs(l['w']):.0%}" for l in fn['legs'])
+        items.append(('S&P volatility trigger on: **open the currency legs** at the next session: ' + legs + ' of NAV.')
+                     if fn['on'] else 'S&P volatility trigger off: **close the currency legs** (6A, 6J, 6S) at the next session.')
     gn, go = new.get('gate') or {}, old.get('gate') or {}
     if 'on' in gn and 'on' in go and gn['on'] != go['on'] and new['regime'] == 'Inflation':
         title = title or f"Inflation trigger {'on' if gn['on'] else 'off'}"
