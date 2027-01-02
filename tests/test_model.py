@@ -7,8 +7,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'pipeline')
 import model as M
 
 DATA = pathlib.Path(__file__).resolve().parents[1] / 'data'
-LIVE_2X_1987, LIVE_2X_2003 = (19.49, 0.9, -22.24, 11.46), (19.09, 0.97, -21.47)   # data to 18 Dec, before the currency trigger
-LIVE_FX_1987 = (20.47, 0.93, -22.24, 11.93)   # with the currency trigger (2 Jan 2027), 2.0x, data to 18 Dec
+LIVE_2X_1987, LIVE_2X_2003 = (19.49, 0.9, -22.24, 11.46), (19.09, 0.97, -21.47)   # data to 18 Dec, before the currency exposure
+LIVE_FX_1987 = (20.47, 0.93, -22.24, 11.93)   # with the currency exposure (2 Jan 2027), 2.0x, data to 18 Dec
 
 
 def gate_flag(d):
@@ -21,7 +21,7 @@ def gate_flag(d):
 
 def figures(alloc, start, gated=False, x=2.1, **kw):
     """Levered at x (2.1 = the leverage when these rules were adopted; live leverage is M.LEVERAGE).
-    Locks before the currency trigger run with fx=False (M.LIVE_PRE_FX) unless fx is passed."""
+    Locks before the currency exposure run with fx=False (M.LIVE_PRE_FX) unless fx is passed."""
     kw.setdefault('fx', False)
     daily = pd.read_csv(DATA / 'daily.csv', parse_dates=['date'])
     d = M.prepare(daily[daily.date <= '2026-12-18'])

@@ -18,7 +18,7 @@ HY_TRIG = dict(window=42, jump=0.75, factor=0.5)
 # credit healing release (adopted 25 Dec 2026): while the previous day's HY spread is >= 0.50 below its high of the
 # last 63 rows, neither equity halving (vol spike, credit jump) applies
 HY_HEAL = dict(window=63, drop=0.50)
-# currency trigger (adopted 2 Jan 2027): while the S&P vol spike is on (row t, held t+1), hold a safe-haven basket
+# currency exposure (adopted 2 Jan 2027): while the S&P vol spike is on (row t, held t+1), hold a safe-haven basket
 # worth `size` of unlevered NAV: 1/3 each long JPY, CHF and USD against AUD, less constant carry (per year).
 # Not cancelled by the healing release. At 2.0x: 6A short 60%, 6J long 20%, 6S long 20% of NAV.
 FX_TRIG = dict(size=0.30, carry={'jpy': 0.043, 'chf': 0.037, 'usd': 0.023})
@@ -40,7 +40,7 @@ GROWTH_NO_R2K = {'spx': .64, 'ndx': .16, 'gold': .2}   # Growth before the Russe
 INFL_NO_WTI = {'spx': .64, 'ndx': .16, 'gold': .2}
 LIVE_PRE_HYTRIG = dict(hy_trig=False, heal=False)      # live() keywords for the rule before the credit jump trigger
 LIVE_PRE_HEAL = dict(heal=False)                       # ... and before the healing release
-LIVE_PRE_FX = dict(fx=False)                           # ... and before the currency trigger (2 Jan 2027)
+LIVE_PRE_FX = dict(fx=False)                           # ... and before the currency exposure (2 Jan 2027)
 LIVE_ALLOC_PRE_GATE = LIVE_ALLOC_PRE_XLU               # same mixes, run without the gate, for comparison
 LIVE_ALLOC_V6 = {'Growth': {'spx': .4, 'r2k': .4, 'gold': .2}, 'Inflation': {'spx': .6, 'gold': .2, 'wti': .2},
                  'Slowdown': {'ty': 1.0}}            # rule before 20 Dec 2026, for comparison
@@ -219,7 +219,7 @@ def add_xlu(d, path):
 
 
 def fx_legs(d):
-    """Daily returns of the currency trigger legs, each long the safe haven against AUD, net of carry.
+    """Daily returns of the currency exposure legs, each long the safe haven against AUD, net of carry.
     jpy = USD per 100 JPY, chf = USD per CHF, aud = AUD per USD (so the AUD price of each haven is x * aud)."""
     out = {}
     aud = d['aud'] if 'aud' in d else pd.Series(np.nan, index=d.index)

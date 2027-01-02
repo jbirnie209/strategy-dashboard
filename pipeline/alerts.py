@@ -3,7 +3,7 @@
 Usage: python alerts.py prev.json new.json out.md
 Writes out.md (first line = title) only when something changed; prints the title.
 Notable: confirmed regime change, a new raw regime signal starting its confirmation count,
-a change in target allocation, an equity volatility spike starting or ending, the credit jump trigger switching on/off (final data only),
+a change in target allocation, an equity volatility trigger switching on/off, the credit jump trigger switching on/off (final data only),
 the WTI gate flipping while in Inflation (a flip in other regimes changes nothing and is not alerted).
 """
 import json, sys
@@ -58,7 +58,7 @@ def main(prev_path, new_path, out_path):
                      + ('**equity halvings released**.' if en['on'] else 'release off, equity halvings apply again.'))
     fn, fo = new.get('fxtrig') or {}, old.get('fxtrig') or {}
     if 'on' in fn and 'on' in fo and fn['on'] != fo['on']:
-        title = title or f"Currency trigger {'on' if fn['on'] else 'off'}"
+        title = title or f"Currency exposure {'on' if fn['on'] else 'off'}"
         legs = ', '.join(f"{l['side']} {l['code']} {abs(l['w']):.0%}" for l in fn['legs'])
         items.append(('S&P volatility trigger on: **open the currency legs** at the next session: ' + legs + ' of NAV.')
                      if fn['on'] else 'S&P volatility trigger off: **close the currency legs** (6A, 6J, 6S) at the next session.')
@@ -71,9 +71,9 @@ def main(prev_path, new_path, out_path):
     for k, e in eq_n.items():
         was = eq_o.get(k, {}).get('spike')
         if was is not None and e['spike'] != was:
-            title = title or f"{EQ[k]} volatility spike {'started' if e['spike'] else 'ended'}"
+            title = title or f"{EQ[k]} volatility trigger {'on' if e['spike'] else 'off'}"
             items.append(f"{EQ[k]} 10-day vol {e['vol10']:.1%} vs trigger {e['trigger']:.1%}: "
-                         f"spike {'started, exposure halved' if e['spike'] else 'ended'}.")
+                         f"volatility trigger {'on, exposure halved' if e['spike'] else 'off'}.")
     if not items:
         print('no notable change')
         return

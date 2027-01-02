@@ -91,6 +91,19 @@
           <div class="chartBox short"><canvas id="expChart" aria-label="Share of S&amp;P, Russell and Nasdaq weight kept over time" role="img"></canvas></div>
         </div>
       </section>
+      <section class="card wide" id="fxCard" data-card="Currency exposure">
+        <div class="row"><span class="lbl">Currency exposure</span><span class="muted xs" id="fxAsOf"></span></div>
+        <div class="regimeLine"><span class="regimeName" id="fxName">—</span><span class="muted small" id="fxSince"></span></div>
+        <p class="muted xs" id="fxWhat"></p>
+        <div class="tiles4 gateTiles" style="grid-template-columns:repeat(3,minmax(0,1fr))" id="fxLegs" data-block="Currency legs"></div>
+        <div class="tiles4 gateTiles" style="grid-template-columns:repeat(3,minmax(0,1fr))" id="fxPairs" data-block="Currency moves"></div>
+        <div class="pills" id="fxPills"></div>
+        <div class="stack" data-block="Currency basket chart">
+          <div class="row sub"><span>Safe-haven basket vs AUD, net of carry (shaded: trigger on)</span></div>
+          <div class="chartBox"><canvas id="fxChart" aria-label="Cumulative return of the JPY, CHF and USD basket against AUD, with the days the trigger was on shaded" role="img"></canvas></div>
+        </div>
+        <p class="muted xxs">Follows the S&amp;P Volatility Trigger (10-day volatility above 2 × 1-year volatility), in every regime, and is not lifted by the credit healing release. While the trigger is on, hold a basket worth 30% of NAV before leverage, one third each long JPY, CHF and USD against AUD: at 2.0x that is short 6A 60%, long 6J 20% and long 6S 20% of NAV, from the next session. Closed the session after the Volatility Trigger goes off.</p>
+      </section>
 
       <section class="card wide" id="perfCard" data-card="Performance">
         <div class="row"><span class="lbl">Performance</span><span class="muted xxs" id="perfFrom"></span></div>
@@ -205,19 +218,6 @@
         <p class="muted xxs">Inflation flag on when the 5Y breakeven is above 2.0% and either above its level 60 trading days ago or the basket's 60-day trend is up. It changes the mix only in Inflation; the flag at a close sets the next session's weights.</p>
       </section>
 
-      <section class="card wide" id="fxCard" data-card="Currency trigger">
-        <div class="row"><span class="lbl">Currency trigger</span><span class="muted xs" id="fxAsOf"></span></div>
-        <div class="regimeLine"><span class="regimeName" id="fxName">—</span><span class="muted small" id="fxSince"></span></div>
-        <p class="muted xs" id="fxWhat"></p>
-        <div class="tiles4 gateTiles" style="grid-template-columns:repeat(3,minmax(0,1fr))" id="fxLegs" data-block="Currency legs"></div>
-        <div class="tiles4 gateTiles" style="grid-template-columns:repeat(3,minmax(0,1fr))" id="fxPairs" data-block="Currency moves"></div>
-        <div class="pills" id="fxPills"></div>
-        <div class="stack" data-block="Currency basket chart">
-          <div class="row sub"><span>Safe-haven basket vs AUD, net of carry (shaded: trigger on)</span></div>
-          <div class="chartBox"><canvas id="fxChart" aria-label="Cumulative return of the JPY, CHF and USD basket against AUD, with the days the trigger was on shaded" role="img"></canvas></div>
-        </div>
-        <p class="muted xxs">On whenever the S&amp;P volatility trigger is on (10-day volatility above 2 × 1-year volatility), in every regime, and not lifted by the credit healing release. While on, hold a basket worth 30% of NAV before leverage, one third each long JPY, CHF and USD against AUD: at 2.0x that is short 6A 60%, long 6J 20% and long 6S 20% of NAV, from the next session. Closed the session after the volatility trigger goes off.</p>
-      </section>
 
       <section class="card wide" id="assetCard" data-card="Assets vs trend">
         <div class="row"><span class="lbl">Assets vs trend</span><span class="muted xs">distance from moving average</span></div>
@@ -241,7 +241,7 @@
     </main>
 
     <footer class="muted xxs" id="foot">
-      Backtest from 1987 with the live rules. Growth 32 S&amp;P / 32 Russell 2000 / 16 Nasdaq 100 / 20 gold (64 S&amp;P / 16 Nasdaq / 20 gold before the Russell has a year of history, Sep 2002); Inflation 24 S&amp;P / 24 XLU / 12 Nasdaq 100 / 20 gold / 20 WTI while the Inflation Compass flag is on (48 S&amp;P instead of 24/24 before XLU has a year of history, Dec 1999; XLU added 24 Dec 2026, sized by the S&amp;P's trend exposure), else 64 S&amp;P / 16 Nasdaq 100 / 20 gold (WTI gate, adopted 22 Dec 2026; flag treated as on before Jul 2003); Slowdown 100% 10Y (Nasdaq added 20 Dec 2026 as 20% of the equity sleeve). S&amp;P, Russell and Nasdaq each kept in thirds by their own 50/100/200-day trends and halved on their own volatility spikes; equity legs halved again while the HY spread is 75bp or more above its 2-month low (credit jump trigger, adopted 25 Dec 2026), with both halvings lifted while the HY spread is 50bp or more below its 3-month high (healing release, 25 Dec 2026); while the S&amp;P volatility trigger is on, a currency basket worth 30% of NAV before leverage is held, long JPY, CHF and USD against AUD in equal thirds, net of carry (currency trigger, adopted 2 Jan 2027); 10Y, gold and WTI on 200-day trends; 5-day confirmation; trend-out to 10Y. Levered view = cash + 2.0 × (strategy − cash), roughly the S&amp;P 500's volatility since 1987 (2.1 before 26 Dec 2026). Not investment advice.
+      Backtest from 1987 with the live rules. Growth 32 S&amp;P / 32 Russell 2000 / 16 Nasdaq 100 / 20 gold (64 S&amp;P / 16 Nasdaq / 20 gold before the Russell has a year of history, Sep 2002); Inflation 24 S&amp;P / 24 XLU / 12 Nasdaq 100 / 20 gold / 20 WTI while the Inflation Compass flag is on (48 S&amp;P instead of 24/24 before XLU has a year of history, Dec 1999; XLU added 24 Dec 2026, sized by the S&amp;P's trend exposure), else 64 S&amp;P / 16 Nasdaq 100 / 20 gold (WTI gate, adopted 22 Dec 2026; flag treated as on before Jul 2003); Slowdown 100% 10Y (Nasdaq added 20 Dec 2026 as 20% of the equity sleeve). S&amp;P, Russell and Nasdaq each kept in thirds by their own 50/100/200-day trends and halved on their own volatility spikes; equity legs halved again while the HY spread is 75bp or more above its 2-month low (credit jump trigger, adopted 25 Dec 2026), with both halvings lifted while the HY spread is 50bp or more below its 3-month high (healing release, 25 Dec 2026); while the S&amp;P volatility trigger is on, a currency basket worth 30% of NAV before leverage is held, long JPY, CHF and USD against AUD in equal thirds, net of carry (currency exposure, following the S&amp;P volatility trigger, adopted 2 Jan 2027); 10Y, gold and WTI on 200-day trends; 5-day confirmation; trend-out to 10Y. Levered view = cash + 2.0 × (strategy − cash), roughly the S&amp;P 500's volatility since 1987 (2.1 before 26 Dec 2026). Not investment advice.
       <p><b>Data sources.</b> Dates are US trading days and times are US Eastern (ET).</p>
       <ul class="sources">
         <li>S&amp;P 500: CME E-mini S&amp;P 500 futures, front month (ES=F), daily close via Yahoo Finance.</li>

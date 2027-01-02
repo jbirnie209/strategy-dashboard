@@ -82,7 +82,7 @@ def build(d, res, fred, asof, prov=None):
                  'detail': ', '.join(flipped)})
     rows.append({'check': 'Trend flag pending', 'yes': bool(pending), 'attention': bool(pending), 'detail': '; '.join(pending)})
 
-    # 6. volatility switch (S&P and Russell each have their own)
+    # 6. volatility trigger (S&P and Russell each have their own)
     spikes, changed = [], False
     for a in M.EQ_LEGS:
         r = L[a + '_vol10'] / L[a + '_vol252']
@@ -93,7 +93,7 @@ def build(d, res, fred, asof, prov=None):
                           + (' (switched on today)' if ch and L[a + '_spike'] else ' (switched off today)' if ch else '')
                           + (', exposure halved' if L[a + '_spike'] else ''))
     any_spike = any(bool(L[a + '_spike']) for a in M.EQ_LEGS)
-    rows.append({'check': 'Volatility switch (10d vol > 2× 1y)', 'yes': any_spike or changed, 'attention': any_spike or changed,
+    rows.append({'check': 'Volatility trigger (10d vol > 2× 1y)', 'yes': any_spike or changed, 'attention': any_spike or changed,
                  'detail': '; '.join(spikes) if spikes else
                            ', '.join(f"{NAMES[a]} {L[a + '_vol10'] / L[a + '_vol252']:.1f}x" for a in M.EQ_LEGS)})
 
@@ -125,12 +125,12 @@ def build(d, res, fred, asof, prov=None):
                                + f"HY {lag.iloc[-1]:.2f} vs high {high:.2f}, {gap:.0f}bp below"
                                + (', halvings released' if on and halv else '')})
 
-    # 6a3. currency trigger: safe-haven basket vs AUD while the S&P vol spike is on (price data, never provisional)
+    # 6a3. currency exposure: safe-haven basket vs AUD while the S&P vol spike is on (price data, never provisional)
     if 'fx_on' in res:
         on, was = bool(L.fx_on), bool(P.fx_on)
         sz, lv = M.FX_TRIG['size'], M.LEVERAGE
         legs = f"short 6A {pct(sz * lv)}, long 6J {pct(sz / 3 * lv)}, long 6S {pct(sz / 3 * lv)} of NAV"
-        rows.append({'check': 'Currency trigger (S&P volatility on)', 'yes': on or on != was, 'attention': on != was,
+        rows.append({'check': 'Currency exposure (follows the S&P volatility trigger)', 'yes': on or on != was, 'attention': on != was,
                      'detail': (f"Switched {'on' if on else 'off'} today: " if on != was else ('On: ' if on else 'Off: '))
                                + (legs + (' from next session' if on != was else '') if on else
                                   ('close the currency legs at next session' if on != was else 'no currency positions'))})
@@ -173,7 +173,7 @@ def build(d, res, fred, asof, prov=None):
                               'All signal inputs published'})
     sizing = {a: {'code': c, 'notional': round(float((zn_price(d.dgs10.iloc[-1]) if a == 'ty' else d[a].iloc[-1]) * m), 2),
                   'w': round(float(L['tw_' + a]), 4)} for a, (c, m) in CONTRACTS.items()}
-    if 'fx_on' in res:                             # currency trigger legs (CME: 6A AUD 100k, 6J JPY 12.5m, 6S CHF 125k)
+    if 'fx_on' in res:                             # currency exposure legs (CME: 6A AUD 100k, 6J JPY 12.5m, 6S CHF 125k)
         on, sz = bool(L.fx_on), M.FX_TRIG['size']
         for k, code, nm, w, notl in (('fx_aud', '6A', 'AUD (short)', -sz, 100000 / d.aud.iloc[-1]),
                                      ('fx_jpy', '6J', 'JPY', sz / 3, 12.5e6 * d.jpy.iloc[-1] / 100),

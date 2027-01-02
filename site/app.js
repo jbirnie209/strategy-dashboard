@@ -229,18 +229,18 @@ function renderHyTrig() {
   ] }, options: baseOpts({ ymin: 0, yfmt: v => Math.round(+v) + "bp" }) });
 }
 
-// ---------- currency trigger ----------
+// ---------- currency exposure (follows the S&P volatility trigger) ----------
 function renderFxTrig() {
   const f = D.pulse.fxtrig, S = D.series;
   if (!f || !S.fx_on) { $("fxCard").hidden = true; return; }
-  $("fxAlloc").textContent = `Currency overlay: ${f.on ? f.legs.map(l => `${l.side} ${l.code} ${pct(Math.abs(l.w), 0)}`).join(", ") + ` of NAV at ${f.leverage.toFixed(1)}x` : "none (currency trigger off)"}.`;
+  $("fxAlloc").textContent = `Currency exposure: ${f.on ? f.legs.map(l => `${l.side} ${l.code} ${pct(Math.abs(l.w), 0)}`).join(", ") + ` of NAV at ${f.leverage.toFixed(1)}x` : "none (Volatility Trigger off)"}.`;
   $("fxAlloc").style.color = f.on ? C.neg : C.muted;
   $("fxAsOf").textContent = `prices to ${fmtDate(D.pulse.asof)}`;
   $("fxName").textContent = f.on ? "On" : "Off";
   $("fxName").style.color = f.on ? C.neg : C.muted;
   $("fxSince").textContent = f.since ? `since ${fmtDate(f.since)}` : "";
-  $("fxWhat").textContent = f.on ? `S&P volatility trigger is on: hold the safe-haven basket (${Math.round(f.size * 100)}% of NAV before leverage).`
-    : `No currency positions. On ${f.days_on_1y} days in the last year.`;
+  $("fxWhat").textContent = f.on ? `Following the S&P Volatility Trigger, which is on: hold the safe-haven basket (${Math.round(f.size * 100)}% of NAV before leverage).`
+    : `No currency positions while the S&P Volatility Trigger is off. Held on ${f.days_on_1y} days in the last year.`;
   const tile = (label, v, cmp, col) => el("div", { class: "tile" }, el("div", { class: "muted xs" }, label),
     el("div", { class: "v", style: col ? `color:${col}` : "" }, v), el("div", { class: "cmp" }, cmp));
   $("fxLegs").replaceChildren(...f.legs.map(l => tile(`${l.code} · ${l.name}`, l.w ? (l.w < 0 ? "−" : "+") + pct(Math.abs(l.w), 0) : "0%",
@@ -500,7 +500,7 @@ function renderRisk() {
 
   // ---- triggers summary
   const g = p.gate;
-  $("trigSummary").textContent = `Volatility ${on.length ? "on" : "off"} · Credit ${h.on ? "on" : "off"}${healed ? " (healing release on)" : ""} · Inflation ${g ? (g.on ? "on" : "off") : "—"} · Currency ${p.fxtrig ? (p.fxtrig.on ? "on" : "off") : "—"}`;
+  $("trigSummary").textContent = `Volatility ${on.length ? "on" : "off"} · Credit ${h.on ? "on" : "off"}${healed ? " (healing release on)" : ""} · Inflation ${g ? (g.on ? "on" : "off") : "—"}`;
 
   // ---- leverage and realised vol (Performance card)
   $("levX").textContent = rk.leverage.toFixed(1);
@@ -639,7 +639,7 @@ function renderChecklist() {
     st.replaceChildren(el("tr", {}, el("th", {}, "Leg"), el("th", {}, `Target (${c.leverage}x)`), el("th", {}, "Per contract"), el("th", {}, "Contracts")));
     for (const [k, z] of Object.entries(c.sizing)) {
       const w = z.w * c.leverage;
-      if (k.startsWith("fx_") && !z.w) continue;          // currency legs only while the currency trigger is on
+      if (k.startsWith("fx_") && !z.w) continue;          // currency legs only while the currency exposure is on
       st.append(el("tr", {}, el("td", {}, `${z.name || SHORT[ASSET_KEYS.indexOf(k)]} · ${z.code}`), el("td", {}, (w < 0 ? "−" : "") + pct(Math.abs(w), 0)),
         el("td", {}, "$" + Math.round(z.notional).toLocaleString("en-US")),
         el("td", {}, N ? String(Math.round(N * w / z.notional)).replace("-", "−") : "—")));
